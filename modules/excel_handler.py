@@ -31,7 +31,7 @@ class ExcelHandler:
         # File uploader
         uploaded_file = st.file_uploader(
             f"Choose Excel file for {upload_type}",
-            type=['xlsx', 'xls'],
+            type=['xlsx'],
             help="Upload Excel file with your data. Use the template format for best results."
         )
         
@@ -56,7 +56,7 @@ class ExcelHandler:
         st.markdown("---")
         st.subheader("Download Templates")
         
-        col1, col2, col3 = st.columns(3)
+        col1, col2, col3, col4 = st.columns(4)
         
         with col1:
             if st.button("📥 Equipment Template"):
@@ -67,6 +67,10 @@ class ExcelHandler:
                 self._download_maintenance_template()
         
         with col3:
+            if st.button("📥 Failure Mode Template"):
+                self._download_failure_mode_template()
+        
+        with col4:
             if st.button("📥 Criticality Template"):
                 self._download_criticality_template()
     
@@ -285,7 +289,24 @@ class ExcelHandler:
     
     def _process_inspection_upload(self, uploaded_file):
         """Process inspection results upload"""
-        st.info("Inspection results upload functionality would be implemented here")
+        try:
+            df = pd.read_excel(uploaded_file)
+            
+            st.subheader("Inspection Results Preview")
+            st.dataframe(df.head(), use_container_width=True)
+            
+            required_columns = ['equipment_tag', 'inspection_date', 'inspection_type', 'result']
+            missing_columns = [col for col in required_columns if col not in df.columns]
+            
+            if missing_columns:
+                st.error(f"Missing required columns: {', '.join(missing_columns)}")
+                return
+            
+            st.success(f"Inspection results preview ready. Found {len(df)} records.")
+            st.info("Full inspection results upload functionality is planned for future release.")
+            
+        except Exception as e:
+            st.error(f"Error processing inspection results: {str(e)}")
     
     def _upload_equipment_data(self, df: pd.DataFrame, replace_existing: bool) -> tuple:
         """Upload equipment data to database"""
@@ -773,6 +794,39 @@ class ExcelHandler:
             label="📥 Download Criticality Template",
             data=excel_buffer.getvalue(),
             file_name=f"criticality_template_{datetime.now().strftime('%Y%m%d')}.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        )
+    
+    def _download_failure_mode_template(self):
+        """Generate and download failure mode assignments template"""
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = "Failure Mode Template"
+        
+        headers = [
+            "equipment_tag", "failure_mode_code", "failure_rate", 
+            "consequence_safety", "consequence_environmental", "consequence_production", "consequence_cost"
+        ]
+        
+        # Add headers
+        for col, header in enumerate(headers, 1):
+            cell = ws.cell(row=1, column=col, value=header)
+            cell.font = Font(bold=True)
+        
+        # Add example row
+        example_data = ["P-001", "BRF", "0.15", "4", "2", "5", "25000"]
+        
+        for col, value in enumerate(example_data, 1):
+            ws.cell(row=2, column=col, value=value)
+        
+        excel_buffer = io.BytesIO()
+        wb.save(excel_buffer)
+        excel_buffer.seek(0)
+        
+        st.download_button(
+            label="📥 Download Failure Mode Template",
+            data=excel_buffer.getvalue(),
+            file_name=f"failure_mode_template_{datetime.now().strftime('%Y%m%d')}.xlsx",
             mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
         )
     
