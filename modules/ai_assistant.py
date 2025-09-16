@@ -76,6 +76,19 @@ class AIAssistant:
             print(f"INFO: Reliabot assistant not accessible: {str(e)[:100]}")
         return False
     
+    def _clean_reliabot_response(self, response: str) -> str:
+        """Clean up Reliabot response by removing reference citations"""
+        import re
+        
+        # Remove reference citations like 【4:3†source】, 【4:4†source】, etc.
+        # Pattern matches: 【number:number†source】 or 【number†source】
+        cleaned = re.sub(r'【\d+(?::\d+)?†source】', '', response)
+        
+        # Remove any extra whitespace that might be left
+        cleaned = ' '.join(cleaned.split())
+        
+        return cleaned
+    
     def chat_with_reliabot(self, user_message: str, thread_id: str = None) -> Dict[str, Any]:
         """Chat with Reliabot assistant using OpenAI Assistants API"""
         if not self.reliabot_enabled:
@@ -118,8 +131,10 @@ class AIAssistant:
                 for message in messages.data:
                     if message.role == 'assistant':
                         content = message.content[0].text.value if message.content else "No response"
+                        # Clean up the response by removing reference citations
+                        cleaned_content = self._clean_reliabot_response(content)
                         return {
-                            "response": content,
+                            "response": cleaned_content,
                             "thread_id": thread.id,
                             "error": None
                         }
