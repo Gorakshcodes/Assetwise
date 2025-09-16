@@ -6,22 +6,52 @@ from typing import Dict, Any, List
 
 class AIAssistant:
     def __init__(self):
-        # the newest OpenAI model is "gpt-5" which was released August 7, 2025.
-        # do not change this unless explicitly requested by the user
         self.api_key = os.getenv("OPENAI_API_KEY")
-        self.model = "gpt-5"
+        # Use configurable model with fallback chain
+        self.model = os.getenv("OPENAI_MODEL", "gpt-4o")  # Fallback to widely available model
+        self.fallback_models = ["gpt-4o", "gpt-4o-mini", "gpt-4", "gpt-3.5-turbo"]
         self.client = None
         self.ai_enabled = False
+        self.active_model = None
         
         if self.api_key:
             try:
                 self.client = OpenAI(api_key=self.api_key)
-                self.ai_enabled = True
+                # Test model availability
+                self.active_model = self._test_model_availability()
+                if self.active_model:
+                    self.ai_enabled = True
+                    print(f"INFO: AI features enabled with model: {self.active_model}")
+                else:
+                    self.ai_enabled = False
+                    print("Warning: No compatible OpenAI models available")
             except Exception as e:
                 self.ai_enabled = False
                 print(f"Warning: Failed to initialize OpenAI client: {e}")
         else:
             print("Warning: OPENAI_API_KEY not set. AI features will be disabled.")
+    
+    def _test_model_availability(self) -> str:
+        """Test which models are available and return the first working one"""
+        models_to_test = [self.model] + [m for m in self.fallback_models if m != self.model]
+        
+        for model in models_to_test:
+            try:
+                # Simple test call to verify model availability
+                response = self.client.chat.completions.create(
+                    model=model,
+                    messages=[{"role": "user", "content": "Test"}],
+                    max_tokens=5,
+                    timeout=10
+                )
+                if response.choices:
+                    print(f"INFO: Model {model} is available and working")
+                    return model
+            except Exception as e:
+                print(f"INFO: Model {model} unavailable: {str(e)[:100]}")
+                continue
+        
+        return None
     
     def process_query(self, query: str, db_manager) -> str:
         """Process user query and provide AI-powered response"""
@@ -85,7 +115,7 @@ In the meantime, you can use all other APM features including:
             """
             
             response = self.client.chat.completions.create(
-                model=self.model,
+                model=self.active_model,
                 messages=[{"role": "user", "content": prompt}],
                 response_format={"type": "json_object"}
             )
@@ -129,7 +159,7 @@ In the meantime, you can use all other APM features including:
             """
             
             response = self.client.chat.completions.create(
-                model=self.model,
+                model=self.active_model,
                 messages=[{"role": "user", "content": prompt}]
             )
             
@@ -168,7 +198,7 @@ In the meantime, you can use all other APM features including:
             """
             
             response = self.client.chat.completions.create(
-                model=self.model,
+                model=self.active_model,
                 messages=[{"role": "user", "content": prompt}]
             )
             
@@ -224,7 +254,7 @@ In the meantime, you can use all other APM features including:
             """
             
             response = self.client.chat.completions.create(
-                model=self.model,
+                model=self.active_model,
                 messages=[{"role": "user", "content": prompt}]
             )
             
@@ -252,7 +282,7 @@ In the meantime, you can use all other APM features including:
             """
             
             response = self.client.chat.completions.create(
-                model=self.model,
+                model=self.active_model,
                 messages=[{"role": "user", "content": prompt}]
             )
             
@@ -293,7 +323,7 @@ In the meantime, you can use all other APM features including:
             """
             
             response = self.client.chat.completions.create(
-                model=self.model,
+                model=self.active_model,
                 messages=[{"role": "user", "content": prompt}],
                 response_format={"type": "json_object"}
             )
