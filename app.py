@@ -79,7 +79,11 @@ def main():
         # Display chat messages
         for message in st.session_state.reliabot_messages:
             with st.chat_message(message["role"]):
-                st.markdown(message["content"])
+                if message["role"] == "assistant":
+                    # Always use mathematical rendering for assistant messages to handle formulas
+                    ai_assistant._render_mathematical_response(message["content"])
+                else:
+                    st.markdown(message["content"])
         
         # Chat input
         if prompt := st.chat_input("Ask Reliabot about reliability engineering..."):
@@ -94,19 +98,23 @@ def main():
                     with st.spinner("Reliabot is thinking..."):
                         result = ai_assistant.chat_with_reliabot(
                             prompt, 
-                            st.session_state.reliabot_thread_id
+                            st.session_state.reliabot_thread_id if st.session_state.reliabot_thread_id else ""
                         )
                         
                         if result["error"]:
                             response = f"❌ Error: {result['error']}"
+                            st.markdown(response)
+                            st.session_state.reliabot_messages.append({"role": "assistant", "content": response})
                         else:
                             response = result["response"]
                             st.session_state.reliabot_thread_id = result["thread_id"]
+                            # Use mathematical rendering for proper formula display
+                            ai_assistant._render_mathematical_response(response)
+                            st.session_state.reliabot_messages.append({"role": "assistant", "content": response, "rendered": True})
                 else:
                     response = "❌ Reliabot is not available. Please check the OpenAI API connection."
-                
-                st.markdown(response)
-                st.session_state.reliabot_messages.append({"role": "assistant", "content": response})
+                    st.markdown(response)
+                    st.session_state.reliabot_messages.append({"role": "assistant", "content": response})
         
         # Clear conversation button
         if st.button("🗑️ Clear Conversation"):

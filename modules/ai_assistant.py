@@ -84,19 +84,113 @@ class AIAssistant:
         # Pattern matches: 【number:number†source】 or 【number†source】
         cleaned = re.sub(r'【\d+(?::\d+)?†source】', '', response)
         
-        # Remove any extra whitespace that might be left
-        cleaned = ' '.join(cleaned.split())
+        # Remove any extra whitespace but preserve line breaks for formula formatting
+        cleaned = re.sub(r' +', ' ', cleaned.strip())
         
         return cleaned
     
-    def chat_with_reliabot(self, user_message: str, thread_id: str = None) -> Dict[str, Any]:
+    def _render_mathematical_response(self, response: str):
+        """Render response with proper mathematical formula formatting in Streamlit"""
+        import re
+        import streamlit as st
+        
+        # Find LaTeX math expressions (both inline and block)
+        # Patterns: $...$ (inline), $$...$$ (block), \[...\] (block), \(...\) (inline)
+        patterns = [
+            (r'\$\$([^$]+)\$\$', True),      # Block math $$...$$
+            (r'\\\[([^\]]+)\\\]', True),     # Block math \[...\]
+            (r'\$([^$]+)\$', False),         # Inline math $...$
+            (r'\\\(([^)]+)\\\)', False),     # Inline math \(...\)
+        ]
+        
+        # Also look for common LaTeX constructs that might not be wrapped
+        latex_indicators = [
+            r'\\frac\{[^}]+\}\{[^}]+\}',    # \frac{}{} patterns
+            r'\\text\{[^}]+\}',             # \text{} patterns
+            r'\\[a-zA-Z]+\{[^}]*\}',        # Other LaTeX commands
+            r'[a-zA-Z]\([a-zA-Z]\)\s*=',    # Function definitions like R(t) = 
+        ]
+        
+        # Split text into segments for processing
+        segments = []
+        current_pos = 0
+        
+        # Find all math expressions
+        for pattern, is_block in patterns:
+            for match in re.finditer(pattern, response):
+                # Add text before the match
+                if match.start() > current_pos:
+                    segments.append(('text', response[current_pos:match.start()]))
+                
+                # Add the math expression
+                segments.append(('math_block' if is_block else 'math_inline', match.group(1)))
+                current_pos = match.end()
+        
+        # Add remaining text
+        if current_pos < len(response):
+            remaining_text = response[current_pos:]
+            
+            # Check if remaining text contains LaTeX patterns
+            has_latex = any(re.search(pattern, remaining_text) for pattern in latex_indicators)
+            
+            if has_latex:
+                # Try to extract and wrap potential formulas
+                lines = remaining_text.split('\n')
+                for line in lines:
+                    line = line.strip()
+                    if line:
+                        # Check if this line contains LaTeX patterns
+                        if any(re.search(pattern, line) for pattern in latex_indicators):
+                            segments.append(('math_block', line))
+                        else:
+                            segments.append(('text', line))
+            else:
+                segments.append(('text', remaining_text))
+        
+        # If no segments were found, treat entire response as text with potential LaTeX
+        if not segments:
+            has_latex = any(re.search(pattern, response) for pattern in latex_indicators)
+            if has_latex:
+                # Split by common delimiters and check each part
+                parts = re.split(r'(\n\n|\. )', response)
+                for part in parts:
+                    part = part.strip()
+                    if part and part not in ['\n\n', '. ']:
+                        if any(re.search(pattern, part) for pattern in latex_indicators):
+                            segments.append(('math_block', part))
+                        else:
+                            segments.append(('text', part))
+            else:
+                segments.append(('text', response))
+        
+        # Render each segment appropriately
+        for segment_type, content in segments:
+            content = content.strip()
+            if not content:
+                continue
+                
+            if segment_type == 'math_block':
+                try:
+                    st.latex(content)
+                except:
+                    st.markdown(f"**Formula:** {content}")
+            elif segment_type == 'math_inline':
+                try:
+                    st.latex(content)
+                except:
+                    st.markdown(f"**Formula:** {content}")
+            else:
+                if content:
+                    st.markdown(content)
+    
+    def chat_with_reliabot(self, user_message: str, thread_id: str = "") -> Dict[str, Any]:
         """Chat with Reliabot assistant using OpenAI Assistants API"""
         if not self.reliabot_enabled:
             return {"error": "Reliabot is not available", "response": None, "thread_id": None}
         
         try:
             # Create or use existing thread
-            if thread_id:
+            if thread_id and thread_id.strip():
                 thread = self.client.beta.threads.retrieve(thread_id)
             else:
                 thread = self.client.beta.threads.create()
