@@ -6,7 +6,7 @@ Handles PostgreSQL database connections, queries, and transactions
 import os
 import psycopg2
 import psycopg2.extras
-from psycopg2.pool import SimpleConnectionPool
+from psycopg2.pool import ThreadedConnectionPool
 import logging
 from typing import List, Dict, Any, Optional, Tuple
 import json
@@ -34,7 +34,7 @@ class DatabaseManager:
             
             if database_url:
                 # Parse DATABASE_URL if provided
-                self.connection_pool = SimpleConnectionPool(
+                self.connection_pool = ThreadedConnectionPool(
                     minconn=1,
                     maxconn=20,
                     dsn=database_url
@@ -49,7 +49,7 @@ class DatabaseManager:
                     'password': os.getenv('PGPASSWORD', '')
                 }
                 
-                self.connection_pool = SimpleConnectionPool(
+                self.connection_pool = ThreadedConnectionPool(
                     minconn=1,
                     maxconn=20,
                     **db_params
@@ -75,16 +75,37 @@ class DatabaseManager:
                 self._initialize_connection_pool()
             
             connection = self.connection_pool.getconn()
+            
+            # Check if connection is still alive
+            if connection.closed:
+                logger.warning("Got closed connection from pool, discarding and getting new one")
+                self.connection_pool.putconn(connection, close=True)
+                connection = self.connection_pool.getconn()
+            
+            # Test connection with a lightweight ping
+            try:
+                with connection.cursor() as test_cursor:
+                    test_cursor.execute('SELECT 1')
+                    test_cursor.fetchone()
+                    connection.commit()
+            except (psycopg2.OperationalError, psycopg2.InterfaceError) as e:
+                logger.warning(f"Connection ping failed, discarding and getting new one: {e}")
+                self.connection_pool.putconn(connection, close=True)
+                connection = self.connection_pool.getconn()
+            
             yield connection
             
         except Exception as e:
-            if connection:
+            if connection and not connection.closed:
                 connection.rollback()
             logger.error(f"Database connection error: {str(e)}")
             raise
         finally:
             if connection:
-                self.connection_pool.putconn(connection)
+                if connection.closed:
+                    self.connection_pool.putconn(connection, close=True)
+                else:
+                    self.connection_pool.putconn(connection)
     
     def execute_query(self, query: str, params: Optional[Tuple] = None, 
                      return_result: bool = False) -> Optional[List[Dict]]:
@@ -106,6 +127,7 @@ class DatabaseManager:
                     
                     if return_result:
                         results = cursor.fetchall()
+                        conn.commit()  # Commit after fetching results
                         # Convert RealDictRow to regular dict
                         return [dict(row) for row in results]
                     else:
@@ -134,6 +156,9 @@ class DatabaseManager:
                 with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cursor:
                     cursor.execute(query, params)
                     results = cursor.fetchall()
+                    
+                    # Commit the transaction to end it properly
+                    conn.commit()
                     
                     # Convert RealDictRow to regular dict and handle JSON serialization
                     processed_results = []
@@ -178,6 +203,9 @@ class DatabaseManager:
                     cursor.execute(query, params)
                     result = cursor.fetchone()
                     
+                    # Commit the transaction to end it properly
+                    conn.commit()
+                    
                     if result:
                         row_dict = dict(result)
                         
@@ -216,6 +244,7 @@ class DatabaseManager:
                 with conn.cursor() as cursor:
                     cursor.execute(query, params)
                     result = cursor.fetchone()
+                    conn.commit()  # Commit to end transaction
                     return result[0] if result else 0
                     
         except Exception as e:

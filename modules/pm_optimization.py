@@ -278,13 +278,12 @@ class PMOptimization:
         """Get list of equipment from database"""
         try:
             return self.db_manager.fetch_data(
-                """SELECT e.id, e.tag_number, e.equipment_type, e.manufacturer, e.model,
-                          ca.criticality_ranking
-                   FROM equipment e
-                   LEFT JOIN criticality_analyses ca ON e.id = ca.equipment_id
-                   ORDER BY e.tag_number"""
+                """SELECT id, tag_number, equipment_type, manufacturer, model, status
+                   FROM equipment 
+                   ORDER BY tag_number"""
             )
-        except Exception:
+        except Exception as e:
+            st.error(f"Error loading equipment list: {str(e)}")
             return []
     
     def _get_maintenance_history(self, equipment_id: int) -> List[Dict]:
@@ -364,6 +363,20 @@ class PMOptimization:
     def _ai_pm_optimization(self, equipment: Dict, parameters: Dict, history: List[Dict]) -> Dict:
         """AI-powered PM optimization"""
         try:
+            # Check if AI assistant is available
+            if not self.ai_assistant.ai_enabled or not self.ai_assistant.client:
+                st.error("""🤖 AI-Powered Analysis Unavailable
+                
+**Why:** OpenAI API key is not configured in this environment.
+
+**What you can do:**
+1. Use "Traditional Analysis" method instead for optimization recommendations
+2. Configure OpenAI API key to enable AI-powered features
+3. All other APM features remain fully functional
+
+*Traditional analysis uses proven mathematical models and industry best practices for PM optimization.*""")
+                return None
+            
             # Prepare maintenance history for AI analysis
             history_summary = self._summarize_maintenance_history(history)
             

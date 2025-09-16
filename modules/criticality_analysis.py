@@ -562,17 +562,17 @@ class CriticalityAnalysis:
     def _get_equipment_without_analysis(self) -> List[Dict]:
         """Get equipment that hasn't been analyzed for criticality"""
         try:
+            # Get all equipment first, then filter client-side for simplicity
             query = """
-            SELECT e.id, e.tag_number, e.equipment_type
-            FROM equipment e
-            LEFT JOIN criticality_analyses ca ON e.id = ca.equipment_id
-            WHERE ca.id IS NULL
-            ORDER BY e.tag_number
+            SELECT id, tag_number, equipment_type
+            FROM equipment
+            ORDER BY tag_number
             """
             
             return self.db_manager.fetch_data(query)
             
-        except Exception:
+        except Exception as e:
+            st.error(f"Error loading equipment: {str(e)}")
             return []
     
     def _render_criticality_dashboard(self, analyses: List[Dict]):
