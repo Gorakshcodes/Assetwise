@@ -420,7 +420,12 @@ class CriticalityAnalysis:
             )
             
             result = response.choices[0].message.content
-            return eval(result)  # Convert JSON string to dict
+            try:
+                import json
+                return json.loads(result)  # Safely parse JSON string to dict
+            except json.JSONDecodeError as e:
+                st.error(f"Error parsing AI response: {str(e)}")
+                return None
             
         except Exception as e:
             st.error(f"Error generating AI criticality analysis: {str(e)}")
