@@ -489,46 +489,248 @@ class PMOptimization:
         }
     
     def _rcm_calculation(self, equipment: Dict, parameters: Dict, history: List[Dict]) -> int:
-        """Reliability-Centered Maintenance calculation"""
-        # Simplified RCM calculation
-        base_interval = 30
-        reliability_factor = parameters['target_reliability'] / 95.0
+        """Reliability-Centered Maintenance calculation using RCM methodology"""
+        import math
         
-        if equipment.get('criticality_ranking') == 'High':
-            criticality_factor = 0.8
-        elif equipment.get('criticality_ranking') == 'Medium':
+        # RCM-based calculation using failure probability and consequence analysis
+        target_reliability = parameters['target_reliability'] / 100.0
+        
+        # Base Mean Time Between Failures (MTBF) based on equipment type
+        equipment_type = equipment.get('equipment_type', '').lower()
+        if 'pump' in equipment_type:
+            base_mtbf = 8760  # hours (1 year for pumps)
+        elif 'compressor' in equipment_type:
+            base_mtbf = 4380  # hours (6 months for compressors)
+        elif 'turbine' in equipment_type:
+            base_mtbf = 17520  # hours (2 years for turbines)
+        else:
+            base_mtbf = 8760  # Default 1 year
+        
+        # Adjust MTBF based on maintenance history
+        if history:
+            # Calculate actual failure rate from history
+            corrective_maintenance = [h for h in history if h.get('maintenance_type') == 'Corrective']
+            if corrective_maintenance:
+                failure_rate = len(corrective_maintenance) / len(history)
+                # Adjust MTBF based on observed failure rate
+                base_mtbf = base_mtbf * (1 - failure_rate * 0.5)
+        
+        # Calculate required maintenance interval using reliability function
+        # R(t) = e^(-t/MTBF) = target_reliability
+        # Solving for t: t = -MTBF * ln(target_reliability)
+        optimal_interval_hours = -base_mtbf * math.log(target_reliability)
+        
+        # Convert to days and apply criticality factor
+        optimal_interval_days = optimal_interval_hours / 24
+        
+        # Criticality adjustment factor
+        criticality_ranking = equipment.get('criticality_ranking', 'Medium')
+        if criticality_ranking == 'High':
+            criticality_factor = 0.75  # More frequent maintenance for critical equipment
+        elif criticality_ranking == 'Medium':
             criticality_factor = 1.0
         else:
-            criticality_factor = 1.2
+            criticality_factor = 1.25  # Less frequent for non-critical
         
-        return int(base_interval * reliability_factor * criticality_factor)
+        final_interval = int(optimal_interval_days * criticality_factor)
+        
+        # Ensure reasonable bounds (7 to 365 days)
+        return max(7, min(365, final_interval))
     
     def _age_based_calculation(self, equipment: Dict, parameters: Dict, history: List[Dict]) -> int:
-        """Age-based optimization calculation"""
-        # Simplified age-based calculation
-        base_interval = 45
+        """Age-based optimization using Weibull analysis and economic optimization"""
+        import math
+        import numpy as np
         
-        # Adjust based on maintenance history frequency
+        # Weibull parameters estimation based on equipment type
+        equipment_type = equipment.get('equipment_type', '').lower()
+        
+        # Typical Weibull parameters for different equipment types
+        if 'pump' in equipment_type:
+            beta = 2.0  # Shape parameter (wear-out behavior)
+            eta = 12000  # Scale parameter in hours
+        elif 'compressor' in equipment_type:
+            beta = 1.8
+            eta = 8000
+        elif 'turbine' in equipment_type:
+            beta = 1.5
+            eta = 20000
+        else:
+            beta = 2.0
+            eta = 10000
+        
+        # Adjust parameters based on maintenance history
         if history:
-            avg_interval = np.mean([30])  # Simplified
-            return max(15, int(avg_interval * 0.8))
+            # Calculate time between corrective maintenance events
+            corrective_events = [h for h in history if h.get('maintenance_type') == 'Corrective']
+            if len(corrective_events) >= 2:
+                # Estimate failure rate from data (simplified)
+                failure_rate = len(corrective_events) / (len(history) * 365 * 24)  # failures per hour
+                eta = 1 / failure_rate  # Adjust scale parameter
         
-        return base_interval
+        # Economic optimization using cost model
+        cost_per_pm = parameters['cost_per_pm']
+        cost_per_failure = parameters['cost_per_failure']
+        downtime_per_pm = parameters['downtime_per_pm']
+        downtime_per_failure = parameters['downtime_per_failure']
+        production_loss_rate = parameters['production_loss_rate']
+        
+        # Total PM cost including downtime
+        total_pm_cost = cost_per_pm + (downtime_per_pm * production_loss_rate)
+        
+        # Total failure cost including downtime
+        total_failure_cost = cost_per_failure + (downtime_per_failure * production_loss_rate)
+        
+        # Optimize maintenance interval using economic model
+        # Cost function: C(t) = (Cp/t) + (Cf * λ(t))
+        # Where λ(t) is the hazard rate: λ(t) = (β/η) * (t/η)^(β-1)
+        
+        # Test different intervals to find optimal
+        min_cost = float('inf')
+        optimal_interval = 30
+        
+        for t_days in range(7, 366, 7):  # Test weekly intervals
+            t_hours = t_days * 24
+            
+            # Calculate hazard rate at time t
+            hazard_rate = (beta / eta) * ((t_hours / eta) ** (beta - 1))
+            
+            # Annual costs
+            pm_frequency = 365 / t_days  # PMs per year
+            annual_pm_cost = pm_frequency * total_pm_cost
+            
+            # Expected failures per year (approximate)
+            annual_failure_rate = hazard_rate * 8760  # failures per year
+            annual_failure_cost = annual_failure_rate * total_failure_cost
+            
+            total_annual_cost = annual_pm_cost + annual_failure_cost
+            
+            if total_annual_cost < min_cost:
+                min_cost = total_annual_cost
+                optimal_interval = t_days
+        
+        # Apply reliability constraint
+        target_reliability = parameters['target_reliability'] / 100.0
+        
+        # Check if optimal interval meets reliability target
+        t_optimal_hours = optimal_interval * 24
+        reliability_at_optimal = math.exp(-((t_optimal_hours / eta) ** beta))
+        
+        if reliability_at_optimal < target_reliability:
+            # Reduce interval to meet reliability target
+            # R(t) = exp(-(t/η)^β) = target_reliability
+            # Solving: t = η * (-ln(R))^(1/β)
+            required_hours = eta * ((-math.log(target_reliability)) ** (1/beta))
+            optimal_interval = max(7, int(required_hours / 24))
+        
+        return min(365, optimal_interval)
     
     def _condition_based_calculation(self, equipment: Dict, parameters: Dict, history: List[Dict]) -> int:
-        """Condition-based optimization calculation"""
-        # Simplified condition-based calculation
-        base_interval = 60
+        """Condition-based maintenance optimization using degradation modeling"""
+        import math
+        import numpy as np
         
-        # Adjust based on equipment type
-        if 'pump' in equipment.get('equipment_type', '').lower():
-            return 45
-        elif 'compressor' in equipment.get('equipment_type', '').lower():
-            return 30
-        elif 'turbine' in equipment.get('equipment_type', '').lower():
-            return 90
+        # Condition-based maintenance uses degradation thresholds and monitoring intervals
+        equipment_type = equipment.get('equipment_type', '').lower()
         
-        return base_interval
+        # Define degradation parameters based on equipment type
+        if 'pump' in equipment_type:
+            degradation_rate = 0.05  # % per month
+            warning_threshold = 70   # % of baseline performance
+            critical_threshold = 50 # % of baseline performance
+            monitoring_interval = 30  # days between condition assessments
+        elif 'compressor' in equipment_type:
+            degradation_rate = 0.08
+            warning_threshold = 65
+            critical_threshold = 45
+            monitoring_interval = 21
+        elif 'turbine' in equipment_type:
+            degradation_rate = 0.02
+            warning_threshold = 80
+            critical_threshold = 60
+            monitoring_interval = 45
+        else:
+            degradation_rate = 0.05
+            warning_threshold = 70
+            critical_threshold = 50
+            monitoring_interval = 30
+        
+        # Analyze maintenance history for degradation patterns
+        degradation_adjustment = 1.0
+        if history:
+            # Count condition-related maintenance
+            condition_events = [h for h in history if 'vibration' in h.get('work_description', '').lower() 
+                              or 'performance' in h.get('work_description', '').lower()
+                              or 'efficiency' in h.get('work_description', '').lower()]
+            
+            if condition_events:
+                # Higher frequency of condition-related issues indicates faster degradation
+                condition_ratio = len(condition_events) / len(history)
+                degradation_adjustment = 1 + (condition_ratio * 0.5)
+        
+        # Adjust degradation rate based on operating conditions
+        operating_conditions = equipment.get('operating_conditions', {})
+        if isinstance(operating_conditions, dict):
+            # Check for harsh operating conditions
+            harsh_factor = 1.0
+            
+            # Temperature effects
+            if 'temperature' in operating_conditions:
+                temp_str = str(operating_conditions['temperature']).lower()
+                if 'high' in temp_str or any(str(t) in temp_str for t in range(80, 200)):
+                    harsh_factor *= 1.2
+            
+            # Pressure effects  
+            if 'pressure' in operating_conditions:
+                pressure_str = str(operating_conditions['pressure']).lower()
+                if 'high' in pressure_str:
+                    harsh_factor *= 1.15
+                    
+            degradation_adjustment *= harsh_factor
+        
+        # Calculate time to reach warning threshold
+        adjusted_degradation_rate = degradation_rate * degradation_adjustment
+        months_to_warning = (100 - warning_threshold) / (adjusted_degradation_rate * 100)
+        days_to_warning = months_to_warning * 30
+        
+        # Calculate optimal intervention interval
+        # CBM strategy: intervene when condition reaches warning threshold
+        target_reliability = parameters['target_reliability'] / 100.0
+        
+        # Apply safety margin for reliability target
+        if target_reliability >= 0.95:
+            safety_margin = 0.8  # Intervene at 80% of warning time for high reliability
+        elif target_reliability >= 0.90:
+            safety_margin = 0.85
+        else:
+            safety_margin = 0.9
+        
+        optimal_interval = int(days_to_warning * safety_margin)
+        
+        # Ensure interval is practical for condition monitoring
+        # Should be multiple of monitoring interval for practical scheduling
+        practical_interval = round(optimal_interval / monitoring_interval) * monitoring_interval
+        
+        # Cost optimization check
+        cost_per_pm = parameters['cost_per_pm']
+        cost_per_failure = parameters['cost_per_failure']
+        
+        # If PM cost is very high relative to failure cost, extend interval
+        cost_ratio = cost_per_pm / cost_per_failure
+        if cost_ratio > 0.5:  # PM cost > 50% of failure cost
+            practical_interval = int(practical_interval * 1.2)
+        elif cost_ratio < 0.1:  # PM cost < 10% of failure cost
+            practical_interval = int(practical_interval * 0.8)
+        
+        # Apply equipment criticality
+        criticality_ranking = equipment.get('criticality_ranking', 'Medium')
+        if criticality_ranking == 'High':
+            practical_interval = int(practical_interval * 0.85)  # More frequent for critical equipment
+        elif criticality_ranking == 'Low':
+            practical_interval = int(practical_interval * 1.15)
+        
+        # Ensure reasonable bounds
+        return max(7, min(180, practical_interval))  # CBM typically allows longer intervals
     
     def _calculate_current_pm_cost(self, interval_days: int, parameters: Dict) -> float:
         """Calculate annual PM cost based on interval"""
