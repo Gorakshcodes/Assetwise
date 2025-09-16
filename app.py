@@ -44,6 +44,7 @@ def main():
         [
             "🏠 Dashboard",
             "🤖 AI Assistant",
+            "🔧 Reliabot (Reliability Expert)",
             "⚠️ FMEA Generator",
             "🔍 Equipment Criticality",
             "🔧 PM Optimization", 
@@ -60,6 +61,59 @@ def main():
         dashboard = Dashboard(db_manager)
         dashboard.render()
         
+    elif page == "🔧 Reliabot (Reliability Expert)":
+        st.title("🔧 Reliabot - Reliability Expert Assistant")
+        st.markdown("### Chat with Reliabot, your specialized reliability engineering assistant")
+        
+        if ai_assistant.reliabot_enabled:
+            st.success("✅ Reliabot is online and ready to help with reliability engineering questions")
+        else:
+            st.warning("⚠️ Reliabot is not available. Please check OpenAI API connection.")
+            
+        # Reliabot chat interface
+        if "reliabot_messages" not in st.session_state:
+            st.session_state.reliabot_messages = []
+        if "reliabot_thread_id" not in st.session_state:
+            st.session_state.reliabot_thread_id = None
+            
+        # Display chat messages
+        for message in st.session_state.reliabot_messages:
+            with st.chat_message(message["role"]):
+                st.markdown(message["content"])
+        
+        # Chat input
+        if prompt := st.chat_input("Ask Reliabot about reliability engineering..."):
+            # Add user message to chat
+            st.session_state.reliabot_messages.append({"role": "user", "content": prompt})
+            with st.chat_message("user"):
+                st.markdown(prompt)
+            
+            # Get response from Reliabot
+            with st.chat_message("assistant"):
+                if ai_assistant.reliabot_enabled:
+                    with st.spinner("Reliabot is thinking..."):
+                        result = ai_assistant.chat_with_reliabot(
+                            prompt, 
+                            st.session_state.reliabot_thread_id
+                        )
+                        
+                        if result["error"]:
+                            response = f"❌ Error: {result['error']}"
+                        else:
+                            response = result["response"]
+                            st.session_state.reliabot_thread_id = result["thread_id"]
+                else:
+                    response = "❌ Reliabot is not available. Please check the OpenAI API connection."
+                
+                st.markdown(response)
+                st.session_state.reliabot_messages.append({"role": "assistant", "content": response})
+        
+        # Clear conversation button
+        if st.button("🗑️ Clear Conversation"):
+            st.session_state.reliabot_messages = []
+            st.session_state.reliabot_thread_id = None
+            st.rerun()
+    
     elif page == "🤖 AI Assistant":
         st.title("AI Assistant")
         st.markdown("### Ask me anything about asset performance management")

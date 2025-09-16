@@ -14,6 +14,10 @@ class AIAssistant:
         self.ai_enabled = False
         self.active_model = None
         
+        # Reliabot assistant configuration
+        self.reliabot_assistant_id = "asst_vMryj6H2j62z7a0gx2zrYMXh"
+        self.reliabot_enabled = False
+        
         if self.api_key:
             try:
                 self.client = OpenAI(api_key=self.api_key)
@@ -22,6 +26,13 @@ class AIAssistant:
                 if self.active_model:
                     self.ai_enabled = True
                     print(f"INFO: AI features enabled with model: {self.active_model}")
+                    
+                    # Test Reliabot assistant availability
+                    self.reliabot_enabled = self._test_reliabot_availability()
+                    if self.reliabot_enabled:
+                        print(f"INFO: Reliabot assistant enabled: {self.reliabot_assistant_id}")
+                    else:
+                        print("INFO: Reliabot assistant not available")
                 else:
                     self.ai_enabled = False
                     print("Warning: No compatible OpenAI models available")
@@ -52,6 +63,81 @@ class AIAssistant:
                 continue
         
         return None
+    
+    def _test_reliabot_availability(self) -> bool:
+        """Test if Reliabot assistant is accessible"""
+        try:
+            # Try to retrieve the assistant to verify it exists and is accessible
+            assistant = self.client.beta.assistants.retrieve(self.reliabot_assistant_id)
+            if assistant and assistant.id == self.reliabot_assistant_id:
+                print(f"INFO: Reliabot assistant '{assistant.name}' is accessible")
+                return True
+        except Exception as e:
+            print(f"INFO: Reliabot assistant not accessible: {str(e)[:100]}")
+        return False
+    
+    def chat_with_reliabot(self, user_message: str, thread_id: str = None) -> Dict[str, Any]:
+        """Chat with Reliabot assistant using OpenAI Assistants API"""
+        if not self.reliabot_enabled:
+            return {"error": "Reliabot is not available", "response": None, "thread_id": None}
+        
+        try:
+            # Create or use existing thread
+            if thread_id:
+                thread = self.client.beta.threads.retrieve(thread_id)
+            else:
+                thread = self.client.beta.threads.create()
+            
+            # Add user message to thread
+            self.client.beta.threads.messages.create(
+                thread_id=thread.id,
+                role="user",
+                content=user_message
+            )
+            
+            # Run the assistant
+            run = self.client.beta.threads.runs.create(
+                thread_id=thread.id,
+                assistant_id=self.reliabot_assistant_id
+            )
+            
+            # Wait for completion (with timeout)
+            import time
+            timeout = 30  # 30 seconds timeout
+            start_time = time.time()
+            
+            while run.status in ['queued', 'in_progress'] and (time.time() - start_time) < timeout:
+                time.sleep(1)
+                run = self.client.beta.threads.runs.retrieve(thread_id=thread.id, run_id=run.id)
+            
+            if run.status == 'completed':
+                # Get messages from the thread
+                messages = self.client.beta.threads.messages.list(thread_id=thread.id)
+                
+                # Get the latest assistant message
+                for message in messages.data:
+                    if message.role == 'assistant':
+                        content = message.content[0].text.value if message.content else "No response"
+                        return {
+                            "response": content,
+                            "thread_id": thread.id,
+                            "error": None
+                        }
+            else:
+                return {
+                    "error": f"Assistant run failed with status: {run.status}",
+                    "response": None,
+                    "thread_id": thread.id
+                }
+                
+        except Exception as e:
+            return {
+                "error": f"Error chatting with Reliabot: {str(e)}",
+                "response": None,
+                "thread_id": thread_id
+            }
+        
+        return {"error": "No response from Reliabot", "response": None, "thread_id": thread_id}
     
     def process_query(self, query: str, db_manager) -> str:
         """Process user query and provide AI-powered response"""
