@@ -6,12 +6,13 @@ from typing import Dict, List, Any
 import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
+from utils.sap_client import SAPBTPClient, SAPConnectionManager
 
 class SAPIntegration:
     def __init__(self, db_manager):
         self.db_manager = db_manager
-        # SAP BTP integration endpoints would be configured here
-        self.sap_base_url = "https://api.sap.com"  # This would be actual SAP BTP endpoint
+        self.sap_connection_manager = SAPConnectionManager(db_manager)
+        self.current_client = None
         
     def render(self):
         """Render the SAP Integration interface"""
@@ -111,18 +112,42 @@ class SAPIntegration:
         if st.button("🔌 Test Connection", type="primary"):
             if sap_instance and client_id and client_secret:
                 with st.spinner("Testing SAP BTP connection..."):
-                    connection_result = self._test_sap_connection(sap_instance, client_id, client_secret)
+                    # Create test client
+                    test_client = SAPBTPClient(sap_instance, client_id, client_secret)
+                    connection_result = test_client.test_connection()
                     
                     if connection_result['success']:
                         st.success("✅ Successfully connected to SAP BTP!")
-                        st.json(connection_result['details'])
+                        
+                        # Display connection details
+                        col1, col2, col3 = st.columns(3)
+                        with col1:
+                            st.metric("Status Code", connection_result.get('status_code', 'N/A'))
+                        with col2:
+                            st.metric("Response Time", f"{connection_result.get('response_time', 0):.2f}s")
+                        with col3:
+                            st.metric("API Version", connection_result.get('api_version', 'Unknown'))
                         
                         # Save connection settings
+                        connection_name = st.text_input("Connection Name", value="Production SAP BTP")
                         if st.button("💾 Save Connection Settings"):
-                            self._save_connection_settings(sap_instance, client_id, client_secret, 
-                                                         sync_frequency, data_mapping, enable_bidirectional)
+                            settings = {
+                                'sync_frequency': sync_frequency,
+                                'data_mapping': data_mapping,
+                                'enable_bidirectional': enable_bidirectional
+                            }
+                            
+                            if self.sap_connection_manager.save_connection(
+                                connection_name, sap_instance, client_id, client_secret, settings
+                            ):
+                                st.success(f"✅ Connection '{connection_name}' saved successfully!")
+                                st.rerun()
+                            else:
+                                st.error("❌ Failed to save connection settings")
                     else:
                         st.error(f"❌ Connection failed: {connection_result['error']}")
+                        if 'details' in connection_result:
+                            st.error(f"Details: {connection_result['details']}")
             else:
                 st.error("Please fill in all required connection details")
         
