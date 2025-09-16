@@ -942,17 +942,61 @@ class BadActorAnalysis:
     
     def _get_historical_trending_data(self, equipment_id: int, period: str, interval: str) -> List[Dict]:
         """Get historical data for trending analysis"""
-        # This would be implemented to get historical maintenance data
-        # grouped by the specified interval (monthly, quarterly, etc.)
-        
-        # For now, return sample data structure
-        return [
-            {'period': '2023-Q1', 'cost': 15000, 'downtime': 24, 'failures': 2},
-            {'period': '2023-Q2', 'cost': 22000, 'downtime': 36, 'failures': 3},
-            {'period': '2023-Q3', 'cost': 18000, 'downtime': 18, 'failures': 1},
-            {'period': '2023-Q4', 'cost': 30000, 'downtime': 48, 'failures': 4},
-            {'period': '2024-Q1', 'cost': 12000, 'downtime': 12, 'failures': 1},
-        ]
+        try:
+            # Build query based on interval
+            if interval == "Monthly":
+                date_format = "YYYY-MM"
+                period_label = "TO_CHAR(date_performed, 'YYYY-MM')"
+            elif interval == "Quarterly":
+                date_format = "YYYY-Q"
+                period_label = "TO_CHAR(date_performed, 'YYYY') || '-Q' || TO_CHAR(date_performed, 'Q')"
+            else:  # Yearly
+                date_format = "YYYY"
+                period_label = "TO_CHAR(date_performed, 'YYYY')"
+            
+            # Calculate period constraint based on selected period
+            if period == "Last 6 Months":
+                date_constraint = "date_performed >= NOW() - INTERVAL '6 months'"
+            elif period == "Last Year":
+                date_constraint = "date_performed >= NOW() - INTERVAL '1 year'"
+            elif period == "Last 2 Years":
+                date_constraint = "date_performed >= NOW() - INTERVAL '2 years'"
+            else:  # All Time
+                date_constraint = "1=1"
+            
+            query = f"""
+            SELECT 
+                {period_label} as period,
+                SUM(cost) as cost,
+                SUM(downtime_hours) as downtime,
+                COUNT(CASE WHEN maintenance_type = 'Corrective' THEN 1 END) as failures,
+                COUNT(*) as total_maintenance_events
+            FROM maintenance_records 
+            WHERE equipment_id = %s 
+            AND {date_constraint}
+            GROUP BY {period_label}
+            ORDER BY {period_label}
+            """
+            
+            result = self.db_manager.fetch_data(query, (equipment_id,))
+            
+            # Convert to proper format and handle None values
+            historical_data = []
+            for row in result:
+                historical_data.append({
+                    'period': row['period'],
+                    'cost': float(row['cost'] or 0),
+                    'downtime': float(row['downtime'] or 0),
+                    'failures': int(row['failures'] or 0),
+                    'total_events': int(row['total_maintenance_events'] or 0)
+                })
+            
+            return historical_data
+            
+        except Exception as e:
+            st.error(f"Error fetching historical data: {str(e)}")
+            # Return empty list instead of sample data on error
+            return []
     
     def _get_most_recent_analysis(self) -> Dict:
         """Get most recent bad actor analysis"""
