@@ -1,0 +1,71 @@
+# Overview
+
+APM-AI is an Asset Performance Management platform that leverages artificial intelligence to optimize equipment reliability, maintenance strategies, and operational performance. The platform integrates industry-standard OREDA (Offshore & Onshore Reliability Data) failure modes with AI-powered analysis to provide comprehensive equipment management capabilities including FMEA generation, criticality analysis, preventive maintenance optimization, bad actor identification, and root cause analysis.
+
+# User Preferences
+
+Preferred communication style: Simple, everyday language.
+
+# System Architecture
+
+## Application Framework
+- **Frontend**: Streamlit web application framework providing an interactive dashboard interface
+- **Backend**: Python-based modular architecture with separation of concerns across different analysis modules
+- **Database Layer**: PostgreSQL with SQLAlchemy ORM for data persistence and modeling
+- **AI Integration**: OpenAI GPT-5 API integration for intelligent analysis and recommendations
+
+## Data Architecture
+- **Equipment Master Data**: Centralized equipment registry with technical specifications, operating conditions, and criticality scores
+- **Failure Mode Library**: OREDA-based failure mode definitions with standardized codes and descriptions
+- **Maintenance Records**: Historical maintenance data tracking for reliability analysis
+- **FMEA Storage**: Generated Failure Mode and Effects Analysis documents with risk assessments
+
+## Module Structure
+The application follows a modular design with specialized analysis modules:
+- **AI Assistant**: Natural language processing for user queries and intelligent recommendations
+- **FMEA Generator**: Automated and manual FMEA creation with AI assistance
+- **Criticality Analysis**: Equipment ranking based on safety, environmental, production, and cost impact
+- **PM Optimization**: Preventive maintenance interval optimization using reliability data
+- **Bad Actor Analysis**: Identification of problematic equipment causing excessive costs and downtime
+- **RCA Analysis**: Systematic root cause analysis with multiple methodologies
+
+## Database Schema Design
+- **Equipment Table**: Core equipment master data with relationships to failure modes and maintenance records
+- **Failure Modes Table**: OREDA standard failure mode definitions
+- **Equipment-Failure Mode Junction**: Many-to-many relationship mapping equipment to applicable failure modes
+- **FMEA Records**: Generated analysis results with risk prioritization
+- **Maintenance Records**: Historical maintenance data for trend analysis
+
+## File Processing
+- **Excel Integration**: Comprehensive Excel import/export capabilities for bulk data operations
+- **Data Validation**: Input validation and data quality checks during import processes
+- **Template Generation**: Standardized Excel templates for data collection
+
+# External Dependencies
+
+## AI Services
+- **OpenAI API**: GPT-5 model integration for intelligent analysis, query processing, and recommendation generation
+- **Natural Language Processing**: Intent analysis and contextual understanding for user queries
+
+## Database Systems
+- **PostgreSQL**: Primary database for persistent data storage
+- **SQLAlchemy**: Object-relational mapping and database abstraction layer
+- **Connection Pooling**: Efficient database connection management for concurrent users
+
+## Enterprise Integration
+- **SAP BTP Integration**: Planned integration with SAP Business Technology Platform for enterprise data synchronization and process automation
+- **REST API Framework**: Integration capabilities for external system connectivity
+
+## Data Visualization
+- **Plotly**: Interactive charts and graphs for analytics dashboards
+- **Streamlit Components**: Web interface components and user interaction elements
+
+## File Processing Libraries
+- **OpenPyXL**: Excel file processing for import/export operations
+- **Pandas**: Data manipulation and analysis for bulk operations
+- **NumPy**: Numerical computations for statistical analysis
+
+## Industry Standards
+- **OREDA Database**: Offshore & Onshore Reliability Data standards for failure mode definitions
+- **FMEA Standards**: Industry-standard Failure Mode and Effects Analysis methodologies
+- **Reliability Engineering**: Statistical methods for equipment reliability assessment
