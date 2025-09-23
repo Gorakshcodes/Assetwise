@@ -101,9 +101,9 @@ class EnhancedFMEAGenerator:
             with col2:
                 equipment_class = st.selectbox(
                     "Equipment Class *",
-                    ["", "Rotating Equipment", "Static Equipment", "Electrical", "Instrumentation", "Safety Systems"],
+                    ["", "Centrifugal pump", "Motor", "Compressor", "Turbine", "Transmitter"],
                     index=0 if not st.session_state.fmea_primary_details.get('equipment_class') else 
-                    ["", "Rotating Equipment", "Static Equipment", "Electrical", "Instrumentation", "Safety Systems"].index(st.session_state.fmea_primary_details.get('equipment_class', ''))
+                    ["", "Centrifugal pump", "Motor", "Compressor", "Turbine", "Transmitter"].index(st.session_state.fmea_primary_details.get('equipment_class', ''))
                 )
                 
                 production_loss_per_hour = st.number_input(
