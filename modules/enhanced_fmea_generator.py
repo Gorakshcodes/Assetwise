@@ -1298,7 +1298,13 @@ class EnhancedFMEAGenerator:
                     'Task Type': fm.get('task_type', ''),
                     'Task Discipline': fm.get('task_discipline', ''),
                     'Task Detail': fm.get('task_detail', ''),
-                    'Task Frequency': fm.get('task_frequency', '')
+                    'Task Frequency': fm.get('task_frequency', ''),
+                    # Mitigated Risk Assessment columns
+                    'Mitigated Severity (Production)': fm.get('mitigated_severity_production', fm.get('severity_production', 1)),
+                    'Mitigated Severity(SEV)': fm.get('mitigated_severity_overall', fm.get('severity_overall', 1)),
+                    'Mitigated Occurrence(OCC)': fm.get('mitigated_occurrence', fm.get('occurrence', 1)),
+                    'Mitigated Detection(DET)': fm.get('mitigated_detection', fm.get('detection', 1)),
+                    'Mitigated RPN(Risk Priority Number)': fm.get('mitigated_rpn', fm.get('unmitigated_rpn', 1))
                 })
             
             df = pd.DataFrame(export_data)
@@ -1361,7 +1367,13 @@ class EnhancedFMEAGenerator:
                     'Task Type': fm.get('task_type', ''),
                     'Task Discipline': fm.get('task_discipline', ''),
                     'Task Detail': fm.get('task_detail', ''),
-                    'Task Frequency': fm.get('task_frequency', '')
+                    'Task Frequency': fm.get('task_frequency', ''),
+                    # Mitigated Risk Assessment columns
+                    'Mitigated Severity (Production)': fm.get('mitigated_severity_production', fm.get('severity_production', 1)),
+                    'Mitigated Severity(SEV)': fm.get('mitigated_severity_overall', fm.get('severity_overall', 1)),
+                    'Mitigated Occurrence(OCC)': fm.get('mitigated_occurrence', fm.get('occurrence', 1)),
+                    'Mitigated Detection(DET)': fm.get('mitigated_detection', fm.get('detection', 1)),
+                    'Mitigated RPN(Risk Priority Number)': fm.get('mitigated_rpn', fm.get('unmitigated_rpn', 1))
                 })
             
             df = pd.DataFrame(export_data)
