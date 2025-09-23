@@ -831,6 +831,13 @@ class EnhancedFMEAGenerator:
             12. task_discipline: Required discipline (Mechanical/Electrical/Instrumentation/Operations)
             13. task_detail: Detailed task description (if requested)
             14. task_frequency: Recommended frequency (Monthly/Quarterly/Annually/etc)
+            
+            MITIGATED RISK ASSESSMENT (after implementing recommended tasks):
+            15. mitigated_severity_production: Production impact score after mitigation (1-10, typically 1-3 points lower)
+            16. mitigated_occurrence: Likelihood score after mitigation (1-10, typically 1-2 points lower with proper maintenance)
+            17. mitigated_detection: Detection difficulty after mitigation (1-10, typically 1-2 points lower with monitoring/inspection)
+            
+            Note: Calculate mitigated_severity_overall as same as mitigated_severity_production, and mitigated_rpn as mitigated_severity_overall × mitigated_occurrence × mitigated_detection
 
             Please respond with ONLY the JSON array, no additional text or explanation. Base your analysis on industry standards and OREDA reliability data for {primary_details.get('equipment_class')} equipment.
             """
@@ -869,7 +876,7 @@ class EnhancedFMEAGenerator:
                 # Calculate overall severity and RPN for each failure mode
                 for fm in failure_modes:
                     try:
-                        # Convert strings to integers where needed
+                        # Convert strings to integers where needed - Unmitigated values
                         safety = int(fm.get('severity_safety', 1))
                         environment = int(fm.get('severity_environment', 1))
                         production = int(fm.get('severity_production', 1))
@@ -878,6 +885,15 @@ class EnhancedFMEAGenerator:
                         
                         fm['severity_overall'] = max(safety, environment, production)
                         fm['unmitigated_rpn'] = fm['severity_overall'] * occurrence * detection
+                        
+                        # Process Mitigated risk values with input validation (clamp to 1-10 range)
+                        mitigated_production = max(1, min(10, int(fm.get('mitigated_severity_production', max(1, production - 2)))))
+                        mitigated_occurrence = max(1, min(10, int(fm.get('mitigated_occurrence', max(1, occurrence - 1)))))
+                        mitigated_detection = max(1, min(10, int(fm.get('mitigated_detection', max(1, detection - 1)))))
+                        
+                        # Calculate mitigated overall severity (same as production severity for mitigation)
+                        fm['mitigated_severity_overall'] = mitigated_production
+                        fm['mitigated_rpn'] = mitigated_production * mitigated_occurrence * mitigated_detection
                         
                         # Ensure all required fields have default values
                         defaults = {
