@@ -381,10 +381,10 @@ class EnhancedFMEAGenerator:
                     placeholder="e.g., Monthly, Quarterly, Annually"
                 )
             
-            # Calculate and display RPN
+            # Calculate and display unmitigated RPN
             unmitigated_rpn = severity_overall * occurrence * detection
             
-            # Color code RPN
+            # Color code unmitigated RPN
             if unmitigated_rpn >= 200:
                 rpn_color = "🔴"
                 risk_level = "HIGH RISK"
@@ -396,6 +396,66 @@ class EnhancedFMEAGenerator:
                 risk_level = "LOW RISK"
             
             st.markdown(f"### {rpn_color} Unmitigated RPN: **{unmitigated_rpn}** ({risk_level})")
+            
+            # Mitigated Risk Assessment Section
+            st.markdown("---")
+            st.markdown("**🛡️ Mitigated Risk Assessment** (After implementing recommended tasks)")
+            
+            col_mit1, col_mit2 = st.columns(2)
+            
+            with col_mit1:
+                mitigated_severity_production = st.slider(
+                    "Mitigated Severity (Production)", 1, 10, 
+                    value=fm.get('mitigated_severity_production', max(1, severity_production - 2)), 
+                    key=f"mitigated_severity_production_{idx}",
+                    help="Production impact after implementing mitigation tasks"
+                )
+                
+                mitigated_occurrence = st.slider(
+                    "Mitigated Occurrence (OCC)", 1, 10, 
+                    value=fm.get('mitigated_occurrence', max(1, occurrence - 1)), 
+                    key=f"mitigated_occurrence_{idx}",
+                    help="Likelihood after implementing mitigation tasks"
+                )
+            
+            with col_mit2:
+                mitigated_detection = st.slider(
+                    "Mitigated Detection (DET)", 1, 10, 
+                    value=fm.get('mitigated_detection', max(1, detection - 1)), 
+                    key=f"mitigated_detection_{idx}",
+                    help="Detection difficulty after implementing monitoring/inspection tasks"
+                )
+                
+                # Calculate mitigated overall severity (using production severity as primary for mitigation)
+                mitigated_severity_overall = mitigated_severity_production
+                st.metric("Mitigated Severity (SEV)", mitigated_severity_overall)
+            
+            # Calculate and display mitigated RPN
+            mitigated_rpn = mitigated_severity_overall * mitigated_occurrence * mitigated_detection
+            
+            # Color code mitigated RPN
+            if mitigated_rpn >= 200:
+                mit_rpn_color = "🔴"
+                mit_risk_level = "HIGH RISK"
+            elif mitigated_rpn >= 100:
+                mit_rpn_color = "🟡"
+                mit_risk_level = "MEDIUM RISK"
+            else:
+                mit_rpn_color = "🟢"
+                mit_risk_level = "LOW RISK"
+            
+            # Show improvement
+            risk_reduction = unmitigated_rpn - mitigated_rpn
+            improvement_pct = round((risk_reduction / unmitigated_rpn * 100), 1) if unmitigated_rpn > 0 else 0
+            
+            st.markdown(f"### {mit_rpn_color} Mitigated RPN: **{mitigated_rpn}** ({mit_risk_level})")
+            
+            if risk_reduction > 0:
+                st.success(f"🎯 **Risk Reduction:** {risk_reduction} points ({improvement_pct}% improvement)")
+            elif risk_reduction < 0:
+                st.warning(f"⚠️ **Risk Increase:** {abs(risk_reduction)} points (review mitigation strategy)")
+            else:
+                st.info("🔄 **No Change:** Consider additional mitigation measures")
             
             # Update session state
             st.session_state.failure_modes[idx] = {
@@ -414,7 +474,13 @@ class EnhancedFMEAGenerator:
                 'task_type': task_type,
                 'task_discipline': task_discipline,
                 'task_detail': task_detail,
-                'task_frequency': task_frequency
+                'task_frequency': task_frequency,
+                # Mitigated risk assessment
+                'mitigated_severity_production': mitigated_severity_production,
+                'mitigated_severity_overall': mitigated_severity_overall,
+                'mitigated_occurrence': mitigated_occurrence,
+                'mitigated_detection': mitigated_detection,
+                'mitigated_rpn': mitigated_rpn
             }
     
     def _render_ai_assisted_fmea(self):
@@ -1021,8 +1087,10 @@ class EnhancedFMEAGenerator:
                         failure_effect, failure_cause, severity_safety,
                         severity_environment, severity_production, severity_overall,
                         occurrence, detection, unmitigated_rpn, task_type,
-                        task_discipline, task_detail, task_frequency
-                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                        task_discipline, task_detail, task_frequency,
+                        mitigated_severity_production, mitigated_severity_overall,
+                        mitigated_occurrence, mitigated_detection, mitigated_rpn
+                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                     """
                     
                     self.db_manager.execute_query(fm_query, (
@@ -1033,7 +1101,13 @@ class EnhancedFMEAGenerator:
                         fm.get('severity_overall'), fm.get('occurrence'),
                         fm.get('detection'), fm.get('unmitigated_rpn'),
                         fm.get('task_type'), fm.get('task_discipline'),
-                        fm.get('task_detail'), fm.get('task_frequency')
+                        fm.get('task_detail'), fm.get('task_frequency'),
+                        # Mitigated risk assessment values
+                        fm.get('mitigated_severity_production', fm.get('severity_production')),
+                        fm.get('mitigated_severity_overall', fm.get('severity_overall')),
+                        fm.get('mitigated_occurrence', fm.get('occurrence')),
+                        fm.get('mitigated_detection', fm.get('detection')),
+                        fm.get('mitigated_rpn', fm.get('unmitigated_rpn'))
                     ))
                 
                 st.success(f"✅ FMEA saved successfully! FMEA ID: {fmea_id}")
