@@ -210,7 +210,7 @@ class AIAssistant:
             
             # Wait for completion (with timeout)
             import time
-            timeout = 30  # 30 seconds timeout
+            timeout = 90  # 90 seconds timeout for complex FMEA generation tasks
             start_time = time.time()
             
             while run.status in ['queued', 'in_progress'] and (time.time() - start_time) < timeout:

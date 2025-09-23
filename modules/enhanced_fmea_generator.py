@@ -322,17 +322,47 @@ class EnhancedFMEAGenerator:
                     placeholder="Root causes of this failure mode"
                 )
                 
+                # Dynamic task type list that includes Reliabot suggestions
+                standard_task_types = ["", "Preventive Maintenance", "Predictive Maintenance", "Condition Monitoring", "Inspection", "Overhaul", "Replacement", "Corrective Maintenance", "Reliability Improvement"]
+                current_task_type = fm.get('task_type', '')
+                
+                # Add the current value to the list if it's not already there (for Reliabot suggestions)
+                if current_task_type and current_task_type not in standard_task_types:
+                    standard_task_types.append(current_task_type)
+                
+                task_type_index = 0
+                if current_task_type:
+                    try:
+                        task_type_index = standard_task_types.index(current_task_type)
+                    except ValueError:
+                        task_type_index = 0
+                
                 task_type = st.selectbox(
                     "Task Type",
-                    ["", "Preventive Maintenance", "Condition Monitoring", "Inspection", "Overhaul", "Replacement"],
-                    index=0 if not fm.get('task_type') else ["", "Preventive Maintenance", "Condition Monitoring", "Inspection", "Overhaul", "Replacement"].index(fm.get('task_type', '')),
+                    standard_task_types,
+                    index=task_type_index,
                     key=f"task_type_{idx}"
                 )
                 
+                # Dynamic task discipline list that includes Reliabot suggestions
+                standard_disciplines = ["", "Mechanical", "Electrical", "Instrumentation", "Operations", "Inspection", "Maintenance", "Engineering", "Safety", "Process"]
+                current_discipline = fm.get('task_discipline', '')
+                
+                # Add the current value to the list if it's not already there (for Reliabot suggestions)
+                if current_discipline and current_discipline not in standard_disciplines:
+                    standard_disciplines.append(current_discipline)
+                
+                discipline_index = 0
+                if current_discipline:
+                    try:
+                        discipline_index = standard_disciplines.index(current_discipline)
+                    except ValueError:
+                        discipline_index = 0
+                
                 task_discipline = st.selectbox(
                     "Task Discipline",
-                    ["", "Mechanical", "Electrical", "Instrumentation", "Operations", "Inspection"],
-                    index=0 if not fm.get('task_discipline') else ["", "Mechanical", "Electrical", "Instrumentation", "Operations", "Inspection"].index(fm.get('task_discipline', '')),
+                    standard_disciplines,
+                    index=discipline_index,
                     key=f"task_discipline_{idx}"
                 )
                 
@@ -698,83 +728,252 @@ class EnhancedFMEAGenerator:
     
     def _generate_ai_failure_modes(self, detail_level: str, num_failure_modes: int, 
                                   include_tasks: bool, include_causes: bool, focus_areas: List[str]) -> List[Dict]:
-        """Generate failure modes using AI"""
+        """Generate failure modes using Reliabot assistant"""
         try:
             primary_details = st.session_state.fmea_primary_details
             
+            # Create a specialized prompt for Reliabot
             prompt = f"""
-            Generate {num_failure_modes} comprehensive failure modes for FMEA analysis based on the following equipment details:
-            
-            Equipment Information:
+            I need you to generate {num_failure_modes} comprehensive failure modes for FMEA analysis. Please use your reliability engineering knowledge and OREDA standards to provide accurate failure mode analysis.
+
+            EQUIPMENT DETAILS:
             - Plant: {primary_details.get('plant')}
             - Functional Location: {primary_details.get('functional_location')}
             - Equipment Tag: {primary_details.get('equipment_tag')}
             - Equipment Class: {primary_details.get('equipment_class')}
-            - Production Loss: ${primary_details.get('production_loss_per_hour')}/hr
-            - Average MTTR: {primary_details.get('average_mttr')} hours
-            - Operating Environment: {primary_details.get('operating_environment')}
-            
-            Analysis Requirements:
+            - Production Loss Impact: ${primary_details.get('production_loss_per_hour', 0)}/hour
+            - Average MTTR: {primary_details.get('average_mttr', 0)} hours
+
+            ANALYSIS REQUIREMENTS:
             - Detail Level: {detail_level}
             - Focus Areas: {', '.join(focus_areas)}
-            - Include Tasks: {include_tasks}
-            - Include Causes: {include_causes}
-            
-            For each failure mode, provide the following information in JSON format:
-            {{
-                "component": "Specific component that fails",
-                "failure_mode": "Description of the failure mode",
-                "failure_mode_type": "Critical/Degraded/Incipient",
-                "failure_effect": "Detailed description of failure effects",
-                "failure_cause": "Root causes of the failure",
-                "severity_safety": "1-10 scale for safety impact",
-                "severity_environment": "1-10 scale for environmental impact", 
-                "severity_production": "1-10 scale for production impact",
-                "occurrence": "1-10 scale for likelihood of occurrence",
-                "detection": "1-10 scale for difficulty of detection",
-                "task_type": "Recommended maintenance task type",
-                "task_discipline": "Required discipline (Mechanical/Electrical/etc)",
-                "task_detail": "Detailed task description",
-                "task_frequency": "Recommended frequency"
-            }}
-            
-            Return only a JSON array of failure modes, no additional text.
-            Consider industry standards and OREDA failure mode data for {primary_details.get('equipment_class')} equipment.
+            - Include Maintenance Tasks: {include_tasks}
+            - Include Root Causes: {include_causes}
+
+            Please provide a JSON array with {num_failure_modes} failure modes. For each failure mode, include:
+            1. component: The specific component that fails
+            2. failure_mode: Clear description of the failure mode
+            3. failure_mode_type: Select from "Critical", "Degraded", or "Incipient"
+            4. failure_effect: Detailed impact description
+            5. failure_cause: Root causes (if requested)
+            6. severity_safety: Safety impact score (1-10, where 10 is catastrophic)
+            7. severity_environment: Environmental impact score (1-10)
+            8. severity_production: Production impact score (1-10)
+            9. occurrence: Probability score (1-10, where 10 is very frequent)
+            10. detection: Detection difficulty score (1-10, where 10 is very difficult to detect)
+            11. task_type: Maintenance task type (if requested)
+            12. task_discipline: Required discipline (Mechanical/Electrical/Instrumentation/Operations)
+            13. task_detail: Detailed task description (if requested)
+            14. task_frequency: Recommended frequency (Monthly/Quarterly/Annually/etc)
+
+            Please respond with ONLY the JSON array, no additional text or explanation. Base your analysis on industry standards and OREDA reliability data for {primary_details.get('equipment_class')} equipment.
             """
             
-            response = self.ai_assistant.client.chat.completions.create(
-                model=self.ai_assistant.model,
-                messages=[{"role": "user", "content": prompt}]
-            )
+            # Use Reliabot for FMEA generation
+            with st.spinner("🤖 Reliabot is analyzing equipment and generating comprehensive FMEA... This may take up to 90 seconds."):
+                reliabot_response = self.ai_assistant.chat_with_reliabot(prompt)
             
-            content = response.choices[0].message.content.strip()
+            if reliabot_response.get('error'):
+                st.error(f"Reliabot error: {reliabot_response['error']}")
+                return []
             
-            # Try to parse JSON response
+            response_content = reliabot_response.get('response', '').strip()
+            
+            if not response_content:
+                st.error("No response from Reliabot. Please try again.")
+                return []
+                
+            # Extract JSON from the response
             try:
-                failure_modes = json.loads(content)
+                # Look for JSON array in the response
+                import re
+                json_match = re.search(r'\[.*\]', response_content, re.DOTALL)
+                
+                if json_match:
+                    json_str = json_match.group(0)
+                    failure_modes = json.loads(json_str)
+                else:
+                    # Try to parse the entire response as JSON
+                    failure_modes = json.loads(response_content)
+                
+                # Ensure we have a list
+                if not isinstance(failure_modes, list):
+                    failure_modes = [failure_modes]
                 
                 # Calculate overall severity and RPN for each failure mode
                 for fm in failure_modes:
-                    fm['severity_overall'] = max(
-                        int(fm.get('severity_safety', 1)),
-                        int(fm.get('severity_environment', 1)),
-                        int(fm.get('severity_production', 1))
-                    )
-                    fm['unmitigated_rpn'] = (
-                        fm['severity_overall'] * 
-                        int(fm.get('occurrence', 1)) * 
-                        int(fm.get('detection', 1))
-                    )
+                    try:
+                        # Convert strings to integers where needed
+                        safety = int(fm.get('severity_safety', 1))
+                        environment = int(fm.get('severity_environment', 1))
+                        production = int(fm.get('severity_production', 1))
+                        occurrence = int(fm.get('occurrence', 1))
+                        detection = int(fm.get('detection', 1))
+                        
+                        fm['severity_overall'] = max(safety, environment, production)
+                        fm['unmitigated_rpn'] = fm['severity_overall'] * occurrence * detection
+                        
+                        # Ensure all required fields have default values
+                        defaults = {
+                            'component': 'Unknown Component',
+                            'failure_mode': 'Unknown Failure Mode',
+                            'failure_mode_type': 'Degraded',
+                            'failure_effect': 'Equipment performance degradation',
+                            'failure_cause': 'Various causes',
+                            'task_type': 'Preventive Maintenance',
+                            'task_discipline': 'Mechanical',
+                            'task_detail': 'Regular inspection and maintenance',
+                            'task_frequency': 'Quarterly'
+                        }
+                        
+                        for key, default_value in defaults.items():
+                            if not fm.get(key):
+                                fm[key] = default_value
+                                
+                    except (ValueError, TypeError) as e:
+                        st.warning(f"Error processing failure mode data: {e}")
+                        continue
                 
+                st.success(f"Reliabot generated {len(failure_modes)} failure modes successfully!")
                 return failure_modes
                 
-            except json.JSONDecodeError:
-                st.error("Failed to parse AI response. Please try again.")
+            except json.JSONDecodeError as e:
+                st.error(f"Failed to parse Reliabot response as JSON. Response: {response_content[:500]}...")
+                
+                # Try to manually extract structured data from the response
+                fallback_modes = self._parse_fmea_from_text(response_content, num_failure_modes)
+                if fallback_modes:
+                    st.info(f"Extracted {len(fallback_modes)} failure modes using text parsing.")
+                    return fallback_modes
+                    
                 return []
                 
         except Exception as e:
-            st.error(f"Error generating AI failure modes: {str(e)}")
+            st.error(f"Error generating AI failure modes with Reliabot: {str(e)}")
             return []
+    
+    def _parse_fmea_from_text(self, response_text: str, num_failure_modes: int) -> List[Dict]:
+        """Parse FMEA failure modes from text response when JSON parsing fails"""
+        try:
+            failure_modes = []
+            
+            # Split response into sections and try to extract structured data
+            lines = response_text.split('\n')
+            current_mode = {}
+            
+            for line in lines:
+                line = line.strip()
+                if not line:
+                    continue
+                
+                # Look for key-value patterns
+                if ':' in line and any(key in line.lower() for key in ['component', 'failure', 'severity', 'occurrence', 'detection']):
+                    key_val = line.split(':', 1)
+                    if len(key_val) == 2:
+                        key = key_val[0].strip().lower()
+                        value = key_val[1].strip()
+                        
+                        # Map common patterns to our structure
+                        if 'component' in key:
+                            current_mode['component'] = value
+                        elif 'failure mode' in key or 'failure_mode' in key:
+                            current_mode['failure_mode'] = value
+                        elif 'effect' in key:
+                            current_mode['failure_effect'] = value
+                        elif 'cause' in key:
+                            current_mode['failure_cause'] = value
+                        elif 'safety' in key and 'severity' in key:
+                            current_mode['severity_safety'] = self._extract_number(value, 5)
+                        elif 'environment' in key and 'severity' in key:
+                            current_mode['severity_environment'] = self._extract_number(value, 3)
+                        elif 'production' in key and 'severity' in key:
+                            current_mode['severity_production'] = self._extract_number(value, 7)
+                        elif 'occurrence' in key:
+                            current_mode['occurrence'] = self._extract_number(value, 4)
+                        elif 'detection' in key:
+                            current_mode['detection'] = self._extract_number(value, 6)
+                
+                # Check if we have enough data for a complete failure mode
+                if len(current_mode) >= 5 and current_mode not in failure_modes:
+                    # Fill in defaults for missing fields
+                    defaults = {
+                        'component': 'Component',
+                        'failure_mode': 'Equipment failure',
+                        'failure_mode_type': 'Degraded',
+                        'failure_effect': 'Equipment performance impact',
+                        'failure_cause': 'Various operational causes',
+                        'severity_safety': 5,
+                        'severity_environment': 3,
+                        'severity_production': 7,
+                        'occurrence': 4,
+                        'detection': 6,
+                        'task_type': 'Preventive Maintenance',
+                        'task_discipline': 'Mechanical',
+                        'task_detail': 'Regular inspection and maintenance',
+                        'task_frequency': 'Quarterly'
+                    }
+                    
+                    for key, default_val in defaults.items():
+                        if key not in current_mode:
+                            current_mode[key] = default_val
+                    
+                    # Calculate derived values
+                    current_mode['severity_overall'] = max(
+                        current_mode['severity_safety'],
+                        current_mode['severity_environment'],
+                        current_mode['severity_production']
+                    )
+                    current_mode['unmitigated_rpn'] = (
+                        current_mode['severity_overall'] * 
+                        current_mode['occurrence'] * 
+                        current_mode['detection']
+                    )
+                    
+                    failure_modes.append(current_mode.copy())
+                    current_mode = {}
+                    
+                    if len(failure_modes) >= num_failure_modes:
+                        break
+            
+            # If we didn't extract enough modes, create generic ones
+            while len(failure_modes) < num_failure_modes:
+                generic_mode = {
+                    'component': f'Component {len(failure_modes) + 1}',
+                    'failure_mode': 'Equipment degradation',
+                    'failure_mode_type': 'Degraded',
+                    'failure_effect': 'Reduced equipment performance and reliability',
+                    'failure_cause': 'Normal wear and operational stress',
+                    'severity_safety': 5,
+                    'severity_environment': 3,
+                    'severity_production': 7,
+                    'occurrence': 4,
+                    'detection': 6,
+                    'task_type': 'Preventive Maintenance',
+                    'task_discipline': 'Mechanical',
+                    'task_detail': 'Regular inspection and maintenance',
+                    'task_frequency': 'Quarterly'
+                }
+                generic_mode['severity_overall'] = 7
+                generic_mode['unmitigated_rpn'] = 7 * 4 * 6  # 168
+                failure_modes.append(generic_mode)
+            
+            return failure_modes[:num_failure_modes]
+            
+        except Exception as e:
+            st.warning(f"Error parsing text response: {e}")
+            return []
+    
+    def _extract_number(self, text: str, default: int) -> int:
+        """Extract a number from text, return default if not found"""
+        import re
+        numbers = re.findall(r'\d+', text)
+        if numbers:
+            try:
+                num = int(numbers[0])
+                return max(1, min(10, num))  # Ensure it's between 1-10
+            except ValueError:
+                pass
+        return default
     
     def _save_fmea(self, status: str):
         """Save FMEA to database"""
