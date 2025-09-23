@@ -2,7 +2,7 @@ import streamlit as st
 import os
 from modules.ai_assistant import AIAssistant
 from modules.dashboard import Dashboard
-from modules.fmea_generator import FMEAGenerator
+from modules.enhanced_fmea_generator import EnhancedFMEAGenerator
 from modules.criticality_analysis import CriticalityAnalysis
 from modules.pm_optimization import PMOptimization
 from modules.bad_actor_analysis import BadActorAnalysis
@@ -149,7 +149,7 @@ def main():
                     st.session_state.messages.append({"role": "assistant", "content": response})
     
     elif page == "⚠️ FMEA Generator":
-        fmea_gen = FMEAGenerator(db_manager, ai_assistant)
+        fmea_gen = EnhancedFMEAGenerator(db_manager, ai_assistant)
         fmea_gen.render()
         
     elif page == "🔍 Equipment Criticality":

@@ -69,6 +69,16 @@ class FMEA(Base):
     title = Column(String(200), nullable=False)
     analysis_date = Column(DateTime, default=datetime.utcnow)
     analyst = Column(String(100))
+    
+    # Primary Details
+    plant = Column(String(100))
+    functional_location = Column(String(200))
+    equipment_tag = Column(String(100))
+    equipment_class = Column(String(100))
+    production_loss_per_hour = Column(Float)  # $/hr
+    average_mttr = Column(Float)  # hours
+    
+    # Enhanced Scoring
     severity_scores = Column(JSON)  # Detailed severity analysis
     occurrence_scores = Column(JSON)  # Occurrence probability scores
     detection_scores = Column(JSON)  # Detection difficulty scores
@@ -76,8 +86,55 @@ class FMEA(Base):
     status = Column(String(50), default='Draft')
     ai_generated = Column(Boolean, default=False)
     
+    # Approval Workflow
+    approval_status = Column(String(50), default='Pending')
+    discipline_lead_approval = Column(String(50))
+    discipline_lead_approved_by = Column(String(100))
+    discipline_lead_approved_at = Column(DateTime)
+    operation_lead_approval = Column(String(50))
+    operation_lead_approved_by = Column(String(100))
+    operation_lead_approved_at = Column(DateTime)
+    maintenance_lead_approval = Column(String(50))
+    maintenance_lead_approved_by = Column(String(100))
+    maintenance_lead_approved_at = Column(DateTime)
+    operation_head_approval = Column(String(50))
+    operation_head_approved_by = Column(String(100))
+    operation_head_approved_at = Column(DateTime)
+    
     # Relationships
     equipment = relationship("Equipment", back_populates="fmeas")
+    failure_modes = relationship("FMEAFailureMode", back_populates="fmea")
+
+class FMEAFailureMode(Base):
+    __tablename__ = 'fmea_failure_modes'
+    
+    id = Column(Integer, primary_key=True)
+    fmea_id = Column(Integer, ForeignKey('fmeas.id'), nullable=False)
+    component = Column(String(200))
+    failure_mode = Column(String(200))
+    failure_mode_type = Column(String(100))
+    failure_effect = Column(Text)
+    failure_cause = Column(Text)
+    
+    # Severity scoring (multiple categories as per Excel format)
+    severity_safety = Column(Integer)  # 1-10 scale
+    severity_environment = Column(Integer)  # 1-10 scale
+    severity_production = Column(Integer)  # 1-10 scale
+    severity_overall = Column(Integer)  # Overall severity (SEV)
+    
+    # Standard FMEA scoring
+    occurrence = Column(Integer)  # 1-10 scale (OCC)
+    detection = Column(Integer)  # 1-10 scale (DET)
+    unmitigated_rpn = Column(Integer)  # Risk Priority Number
+    
+    # Task assignments
+    task_type = Column(String(100))
+    task_discipline = Column(String(100))
+    task_detail = Column(Text)
+    task_frequency = Column(String(100))
+    
+    # Relationships
+    fmea = relationship("FMEA", back_populates="failure_modes")
 
 class MaintenanceRecord(Base):
     __tablename__ = 'maintenance_records'
