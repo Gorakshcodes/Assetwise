@@ -215,6 +215,10 @@ class RCMGenerator:
                 st.write(f"**Production Loss:** ${details['production_loss_per_day']:,.2f}/day")
                 st.write(f"**Analyst:** {details['analyst_name']}")
         
+        # Display extracted data if available
+        if 'rcm_extracted_data' in st.session_state and st.session_state.rcm_extracted_data:
+            self._display_extracted_rcm_data()
+        
         st.markdown("---")
         
         # Mode selection
@@ -979,6 +983,69 @@ class RCMGenerator:
                 
         except Exception as e:
             st.error(f"Error displaying RCM details: {str(e)}")
+    
+    def _display_extracted_rcm_data(self):
+        """Display extracted RCM data from uploaded document for validation"""
+        extracted_data = st.session_state.rcm_extracted_data
+        
+        with st.expander("📄 Extracted Insights from Document", expanded=True):
+            st.markdown("### Review Extracted Information")
+            st.markdown("Reliabot has analyzed your uploaded document. Review the extracted insights that can help guide your RCM analysis.")
+            
+            # Display data quality
+            if extracted_data.get('data_quality'):
+                st.info(f"**Data Quality:** {extracted_data['data_quality']}")
+            
+            # Display key insights
+            if extracted_data.get('key_insights'):
+                st.markdown("**🔍 Key Insights:**")
+                for insight in extracted_data['key_insights']:
+                    st.write(f"• {insight}")
+            
+            # Display maintenance recommendations
+            if extracted_data.get('maintenance_recommendations'):
+                st.markdown("**🔧 Maintenance Recommendations:**")
+                for rec in extracted_data['maintenance_recommendations']:
+                    st.write(f"• {rec}")
+            
+            # Display failure modes
+            failure_modes = extracted_data.get('failure_modes', [])
+            if failure_modes:
+                st.markdown("---")
+                st.markdown(f"### 📋 Identified Failure Modes ({len(failure_modes)})")
+                
+                for idx, fm in enumerate(failure_modes):
+                    with st.container():
+                        confidence_color = "🟢" if fm.get('confidence') == 'high' else "🟡" if fm.get('confidence') == 'medium' else "🔴"
+                        st.markdown(f"**{idx + 1}. {fm.get('failure_mode', 'N/A')}** {confidence_color}")
+                        
+                        col1, col2 = st.columns(2)
+                        with col1:
+                            if fm.get('equipment_component'):
+                                st.write(f"**Component:** {fm.get('equipment_component')}")
+                            if fm.get('cause'):
+                                st.write(f"**Cause:** {fm.get('cause')}")
+                            if fm.get('effect'):
+                                st.write(f"**Effect:** {fm.get('effect')}")
+                        
+                        with col2:
+                            if fm.get('frequency'):
+                                st.write(f"**Frequency:** {fm.get('frequency')}")
+                            if fm.get('severity'):
+                                st.write(f"**Severity:** {fm.get('severity')}")
+                            if fm.get('corrective_action'):
+                                st.write(f"**Recommended Action:** {fm.get('corrective_action')}")
+                        
+                        if idx < len(failure_modes) - 1:
+                            st.markdown("---")
+            
+            st.markdown("---")
+            st.info("💡 **Tip:** Use these insights to inform your manual RCM entry or enhance the AI-assisted analysis. The AI will incorporate this information if you select AI-assisted mode.")
+            
+            # Button to acknowledge and continue
+            if st.button("✅ Acknowledge & Continue", type="primary"):
+                # Keep the data for AI-assisted mode to use
+                st.rerun()
     
     def _export_rcm_to_excel(self, rcm_id: int):
         """Export RCM to Excel format"""
