@@ -3,6 +3,7 @@ import os
 from modules.ai_assistant import AIAssistant
 from modules.dashboard import Dashboard
 from modules.enhanced_fmea_generator import EnhancedFMEAGenerator
+from modules.rcm_generator import RCMGenerator
 from modules.criticality_analysis import CriticalityAnalysis
 from modules.pm_optimization import PMOptimization
 from modules.bad_actor_analysis import BadActorAnalysis
@@ -46,6 +47,7 @@ def main():
             "🤖 AI Assistant",
             "🔧 Reliabot (Reliability Expert)",
             "⚠️ FMEA Generator",
+            "🔧 RCM Generator",
             "🔍 Equipment Criticality",
             "🔧 PM Optimization", 
             "📊 Bad Actor Analysis",
@@ -151,6 +153,10 @@ def main():
     elif page == "⚠️ FMEA Generator":
         fmea_gen = EnhancedFMEAGenerator(db_manager, ai_assistant)
         fmea_gen.render()
+    
+    elif page == "🔧 RCM Generator":
+        rcm_gen = RCMGenerator(db_manager, ai_assistant)
+        rcm_gen.render()
         
     elif page == "🔍 Equipment Criticality":
         criticality = CriticalityAnalysis(db_manager, ai_assistant)
