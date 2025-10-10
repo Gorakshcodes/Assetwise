@@ -4,6 +4,8 @@ from typing import Optional, Dict
 import pandas as pd
 from PyPDF2 import PdfReader
 from docx import Document
+import openai
+import json
 
 
 class DocumentParser:
@@ -143,7 +145,7 @@ class DocumentParser:
         
         Args:
             content: Document text content
-            ai_assistant: AIAssistant instance
+            ai_assistant: AIAssistant instance (not used, kept for compatibility)
             equipment_class: Equipment class for context
             context: Additional context (FMEA or RCM)
             
@@ -151,13 +153,16 @@ class DocumentParser:
             Dict with extracted failure modes and analysis
         """
         try:
+            # Initialize OpenAI client
+            client = openai.OpenAI(api_key=os.environ.get("OPENAI_API_KEY"))
+            
             analysis_prompt = f"""
 You are analyzing a failure history document to extract relevant information for {context} analysis.
 
 Equipment Class: {equipment_class if equipment_class else 'General'}
 
 Document Content:
-{content[:8000]}  # Limit to avoid token limits
+{content[:8000]}
 
 Please analyze this document and extract the following information in JSON format:
 
@@ -195,20 +200,32 @@ Focus on:
 Return ONLY the JSON object, no additional text.
 """
             
-            response = ai_assistant._get_ai_response(analysis_prompt)
+            # Call OpenAI API
+            response = client.chat.completions.create(
+                model="gpt-4o",
+                messages=[
+                    {"role": "system", "content": "You are an expert reliability engineer analyzing failure history documents. Always return valid JSON."},
+                    {"role": "user", "content": analysis_prompt}
+                ],
+                temperature=0.7
+            )
             
-            import json
+            response_text = response.choices[0].message.content
+            
+            # Parse JSON response
             try:
-                analysis = json.loads(response)
+                analysis = json.loads(response_text)
                 return analysis
             except json.JSONDecodeError:
-                start_idx = response.find('{')
-                end_idx = response.rfind('}') + 1
+                # Try to extract JSON from response
+                start_idx = response_text.find('{')
+                end_idx = response_text.rfind('}') + 1
                 if start_idx != -1 and end_idx > start_idx:
-                    json_str = response[start_idx:end_idx]
+                    json_str = response_text[start_idx:end_idx]
                     analysis = json.loads(json_str)
                     return analysis
                 else:
+                    print(f"Could not parse JSON from AI response: {response_text}")
                     return None
                     
         except Exception as e:

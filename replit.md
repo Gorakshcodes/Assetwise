@@ -23,7 +23,9 @@ Preferred communication style: Simple, everyday language.
 ## Module Structure
 The application follows a modular design with specialized analysis modules:
 - **AI Assistant**: Natural language processing for user queries and intelligent recommendations
-- **FMEA Generator**: Automated and manual FMEA creation with AI assistance
+- **FMEA Generator**: Automated and manual FMEA creation with AI assistance and document upload capability
+- **RCM Generator**: Reliability-Centered Maintenance analysis with AI assistance and failure history document analysis
+- **Document Parser**: Multi-format document analysis (PDF, Word, Excel, Text) with AI-powered failure mode extraction
 - **Criticality Analysis**: Equipment ranking based on safety, environmental, production, and cost impact
 - **PM Optimization**: Preventive maintenance interval optimization using reliability data
 - **Bad Actor Analysis**: Identification of problematic equipment causing excessive costs and downtime
@@ -40,6 +42,9 @@ The application follows a modular design with specialized analysis modules:
 - **Excel Integration**: Comprehensive Excel import/export capabilities for bulk data operations
 - **Data Validation**: Input validation and data quality checks during import processes
 - **Template Generation**: Standardized Excel templates for data collection
+- **Document Upload & Analysis**: Multi-format document parsing (PDF, Word, Excel, CSV, Text) with AI-powered failure mode extraction
+- **Failure History Integration**: Automated extraction of failure modes, causes, effects, and maintenance recommendations from historical documents
+- **Validation Workflow**: User review and selection interface for AI-extracted information before incorporation into FMEA/RCM analyses
 
 # External Dependencies
 
@@ -64,6 +69,9 @@ The application follows a modular design with specialized analysis modules:
 - **OpenPyXL**: Excel file processing for import/export operations
 - **Pandas**: Data manipulation and analysis for bulk operations
 - **NumPy**: Numerical computations for statistical analysis
+- **PyPDF2**: PDF document parsing and text extraction
+- **python-docx**: Word document (DOCX) processing and content extraction
+- **Document Parser Module**: Custom multi-format document analysis with AI integration
 
 ## Industry Standards
 - **OREDA Database**: Offshore & Onshore Reliability Data standards for failure mode definitions
