@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import List, Dict, Optional
 from io import BytesIO
 import pandas as pd
-from database.db_manager import DatabaseManager
+from utils.database import DatabaseManager
 from modules.ai_assistant import AIAssistant
 
 
