@@ -6,6 +6,7 @@ from typing import Dict, List, Any
 import plotly.express as px
 import plotly.graph_objects as go
 from io import BytesIO
+from modules.document_parser import DocumentParser
 
 class EnhancedFMEAGenerator:
     def __init__(self, db_manager, ai_assistant):
@@ -149,6 +150,17 @@ class EnhancedFMEAGenerator:
                     placeholder="e.g., High temperature, Corrosive"
                 )
             
+            # Document upload section
+            st.markdown("---")
+            st.markdown("**📄 Upload Failure History or Related Documents (Optional)**")
+            st.markdown("Upload existing failure records, maintenance logs, or related documents. Reliabot will analyze them to extract relevant failure modes and insights.")
+            
+            uploaded_file = st.file_uploader(
+                "Choose a file", 
+                type=['txt', 'pdf', 'docx', 'doc', 'xlsx', 'xls', 'csv'],
+                help="Supported formats: Text, PDF, Word, Excel, CSV"
+            )
+            
             submitted = st.form_submit_button("Next: Proceed to FMEA Analysis", type="primary")
             
             if submitted:
@@ -156,6 +168,28 @@ class EnhancedFMEAGenerator:
                 if not all([plant, functional_location, equipment_tag, equipment_class, analyst_name, fmea_title]):
                     st.error("Please fill in all required fields marked with *")
                 else:
+                    # Process uploaded document if provided
+                    extracted_data = None
+                    if uploaded_file is not None:
+                        with st.spinner("📄 Parsing document and analyzing failure history..."):
+                            parsed_doc = DocumentParser.parse_file(uploaded_file)
+                            
+                            if parsed_doc and parsed_doc.get('content'):
+                                st.success(f"✅ Document parsed successfully: {parsed_doc.get('file_name')}")
+                                
+                                with st.spinner("🤖 Reliabot is analyzing the document for failure modes..."):
+                                    extracted_data = DocumentParser.analyze_failure_history(
+                                        content=parsed_doc['content'],
+                                        ai_assistant=self.ai_assistant,
+                                        equipment_class=equipment_class,
+                                        context="FMEA"
+                                    )
+                                    
+                                    if extracted_data:
+                                        st.success(f"✅ Extracted {len(extracted_data.get('failure_modes', []))} failure modes from document")
+                            else:
+                                st.warning(f"⚠️ Could not parse document: {parsed_doc.get('error', 'Unknown error')}")
+                    
                     # Store primary details
                     st.session_state.fmea_primary_details = {
                         'plant': plant,
@@ -169,6 +203,10 @@ class EnhancedFMEAGenerator:
                         'fmea_title': fmea_title,
                         'operating_environment': operating_environment
                     }
+                    
+                    # Store extracted data for use in next step
+                    if extracted_data:
+                        st.session_state.fmea_extracted_data = extracted_data
                     
                     # Proceed to next step based on mode
                     if st.session_state.fmea_mode == 'manual':
@@ -188,6 +226,10 @@ class EnhancedFMEAGenerator:
         
         # Display primary details
         self._display_primary_details_summary()
+        
+        # Display extracted failure modes if available
+        if 'fmea_extracted_data' in st.session_state and st.session_state.fmea_extracted_data:
+            self._display_extracted_failure_modes()
         
         # Initialize failure modes in session state
         if 'failure_modes' not in st.session_state:
@@ -770,6 +812,143 @@ class EnhancedFMEAGenerator:
                 st.write(f"**Analyst:** {details.get('analyst_name', 'N/A')}")
                 st.write(f"**Analysis Date:** {details.get('analysis_date', 'N/A')}")
                 st.write(f"**Title:** {details.get('fmea_title', 'N/A')}")
+    
+    def _display_extracted_failure_modes(self):
+        """Display extracted failure modes from uploaded document for validation"""
+        extracted_data = st.session_state.fmea_extracted_data
+        
+        with st.expander("📄 Extracted Failure Modes from Document", expanded=True):
+            st.markdown("### Review and Select Failure Modes")
+            st.markdown("Reliabot has analyzed your uploaded document and extracted the following failure modes. Review and select the ones you want to use in your FMEA.")
+            
+            # Display data quality assessment
+            if extracted_data.get('data_quality'):
+                st.info(f"**Data Quality Assessment:** {extracted_data['data_quality']}")
+            
+            # Display key insights
+            if extracted_data.get('key_insights'):
+                st.markdown("**🔍 Key Insights:**")
+                for insight in extracted_data['key_insights']:
+                    st.write(f"• {insight}")
+            
+            # Display maintenance recommendations
+            if extracted_data.get('maintenance_recommendations'):
+                st.markdown("**🔧 Maintenance Recommendations:**")
+                for rec in extracted_data['maintenance_recommendations']:
+                    st.write(f"• {rec}")
+            
+            st.markdown("---")
+            st.markdown("### 📋 Extracted Failure Modes")
+            
+            # Display and allow selection of failure modes
+            failure_modes = extracted_data.get('failure_modes', [])
+            
+            if not failure_modes:
+                st.warning("No failure modes were extracted from the document.")
+                return
+            
+            # Initialize selected modes in session state
+            if 'selected_extracted_modes' not in st.session_state:
+                st.session_state.selected_extracted_modes = []
+            
+            for idx, fm in enumerate(failure_modes):
+                with st.container():
+                    col1, col2 = st.columns([1, 5])
+                    
+                    with col1:
+                        selected = st.checkbox(
+                            "Use", 
+                            key=f"select_fm_{idx}",
+                            value=idx in st.session_state.selected_extracted_modes
+                        )
+                        
+                        if selected and idx not in st.session_state.selected_extracted_modes:
+                            st.session_state.selected_extracted_modes.append(idx)
+                        elif not selected and idx in st.session_state.selected_extracted_modes:
+                            st.session_state.selected_extracted_modes.remove(idx)
+                    
+                    with col2:
+                        confidence_color = "🟢" if fm.get('confidence') == 'high' else "🟡" if fm.get('confidence') == 'medium' else "🔴"
+                        st.markdown(f"**Failure Mode {idx + 1}** {confidence_color} *({fm.get('confidence', 'unknown')} confidence)*")
+                        
+                        col_a, col_b = st.columns(2)
+                        with col_a:
+                            st.write(f"**Failure Mode:** {fm.get('failure_mode', 'N/A')}")
+                            st.write(f"**Component:** {fm.get('equipment_component', 'N/A')}")
+                            st.write(f"**Cause:** {fm.get('cause', 'N/A')}")
+                        
+                        with col_b:
+                            st.write(f"**Effect:** {fm.get('effect', 'N/A')}")
+                            st.write(f"**Frequency:** {fm.get('frequency', 'N/A')}")
+                            st.write(f"**Severity:** {fm.get('severity', 'N/A')}")
+                        
+                        if fm.get('detection_method'):
+                            st.write(f"**Detection:** {fm.get('detection_method')}")
+                        if fm.get('corrective_action'):
+                            st.write(f"**Corrective Action:** {fm.get('corrective_action')}")
+                    
+                    st.markdown("---")
+            
+            # Button to add selected modes to analysis
+            if st.session_state.selected_extracted_modes:
+                col1, col2 = st.columns([1, 3])
+                with col1:
+                    if st.button("✅ Add Selected to Analysis", type="primary"):
+                        self._add_extracted_modes_to_analysis()
+                        st.success(f"Added {len(st.session_state.selected_extracted_modes)} failure modes to your analysis")
+                        st.rerun()
+                
+                with col2:
+                    st.info(f"{len(st.session_state.selected_extracted_modes)} failure mode(s) selected")
+            else:
+                st.info("Select failure modes to add them to your FMEA analysis")
+    
+    def _add_extracted_modes_to_analysis(self):
+        """Add selected extracted failure modes to the FMEA analysis"""
+        extracted_data = st.session_state.fmea_extracted_data
+        failure_modes = extracted_data.get('failure_modes', [])
+        
+        # Get selected modes
+        selected_indices = st.session_state.selected_extracted_modes
+        
+        # Initialize failure_modes if not exists
+        if 'failure_modes' not in st.session_state:
+            st.session_state.failure_modes = []
+        
+        # Add selected modes to failure_modes
+        for idx in selected_indices:
+            if idx < len(failure_modes):
+                fm = failure_modes[idx]
+                
+                # Map extracted data to FMEA format
+                fmea_mode = {
+                    'component': fm.get('equipment_component', ''),
+                    'failure_mode': fm.get('failure_mode', ''),
+                    'failure_mode_type': 'Critical' if fm.get('severity', '').lower() in ['high', 'critical', 'catastrophic'] else 'Degraded',
+                    'failure_effect': fm.get('effect', ''),
+                    'failure_cause': fm.get('cause', ''),
+                    'severity_safety': 7 if fm.get('severity', '').lower() in ['high', 'critical'] else 5,
+                    'severity_environment': 5,
+                    'severity_production': 7 if fm.get('severity', '').lower() in ['high', 'critical'] else 5,
+                    'severity_overall': 7 if fm.get('severity', '').lower() in ['high', 'critical'] else 5,
+                    'occurrence': 6 if fm.get('frequency', '').lower() in ['frequent', 'high', 'common'] else 4,
+                    'detection': 5,
+                    'unmitigated_rpn': 210,
+                    'task_type': fm.get('corrective_action', '') if fm.get('corrective_action') else '',
+                    'task_discipline': '',
+                    'task_detail': fm.get('corrective_action', '') if fm.get('corrective_action') else '',
+                    'task_frequency': '',
+                    'from_document': True
+                }
+                
+                st.session_state.failure_modes.append(fmea_mode)
+        
+        # Clear selected modes
+        st.session_state.selected_extracted_modes = []
+        
+        # Clear extracted data to avoid re-display
+        if 'fmea_extracted_data' in st.session_state:
+            del st.session_state.fmea_extracted_data
     
     def _get_empty_failure_mode(self) -> Dict:
         """Get empty failure mode template"""

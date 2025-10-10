@@ -1,4 +1,4 @@
-modules = ["python-3.11", "postgresql-16"]
+modules = ["python-3.11", "postgresql-16", "python3"]
 [agent]
 integrations = ["python_openai:1.0.0"]
 
@@ -77,10 +77,6 @@ externalPort = 8000
 [[ports]]
 localPort = 44311
 externalPort = 5000
-
-[[ports]]
-localPort = 44629
-externalPort = 8081
 
 [[ports]]
 localPort = 45397
