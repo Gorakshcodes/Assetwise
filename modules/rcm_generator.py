@@ -6,6 +6,7 @@ from io import BytesIO
 import pandas as pd
 from utils.database import DatabaseManager
 from modules.ai_assistant import AIAssistant
+from modules.document_parser import DocumentParser
 
 
 class RCMGenerator:
@@ -139,12 +140,46 @@ class RCMGenerator:
                     help="Date of RCM analysis"
                 )
             
+            # Document upload section
+            st.markdown("---")
+            st.markdown("**📄 Upload Failure History or Related Documents (Optional)**")
+            st.markdown("Upload existing failure records, maintenance logs, or related documents. Reliabot will analyze them to extract relevant failure modes and maintenance insights for RCM.")
+            
+            uploaded_file = st.file_uploader(
+                "Choose a file", 
+                type=['txt', 'pdf', 'docx', 'doc', 'xlsx', 'xls', 'csv'],
+                help="Supported formats: Text, PDF, Word, Excel, CSV",
+                key="rcm_file_upload"
+            )
+            
             submitted = st.form_submit_button("📝 Continue to RCM Mode Selection", use_container_width=True)
             
             if submitted:
                 if not all([title, plant, functional_location, equipment_tag, analyst_name]):
                     st.error("Please fill in all required fields marked with *")
                 else:
+                    # Process uploaded document if provided
+                    extracted_data = None
+                    if uploaded_file is not None:
+                        with st.spinner("📄 Parsing document and analyzing failure history..."):
+                            parsed_doc = DocumentParser.parse_file(uploaded_file)
+                            
+                            if parsed_doc and parsed_doc.get('content'):
+                                st.success(f"✅ Document parsed successfully: {parsed_doc.get('file_name')}")
+                                
+                                with st.spinner("🤖 Reliabot is analyzing the document for RCM insights..."):
+                                    extracted_data = DocumentParser.analyze_failure_history(
+                                        content=parsed_doc['content'],
+                                        ai_assistant=self.ai_assistant,
+                                        equipment_class=equipment_class,
+                                        context="RCM"
+                                    )
+                                    
+                                    if extracted_data:
+                                        st.success(f"✅ Extracted {len(extracted_data.get('failure_modes', []))} failure modes and {len(extracted_data.get('maintenance_recommendations', []))} maintenance recommendations from document")
+                            else:
+                                st.warning(f"⚠️ Could not parse document: {parsed_doc.get('error', 'Unknown error')}")
+                    
                     st.session_state.rcm_primary_details = {
                         'title': title,
                         'plant': plant,
@@ -156,6 +191,11 @@ class RCMGenerator:
                         'analyst_name': analyst_name,
                         'analysis_date': analysis_date.isoformat()
                     }
+                    
+                    # Store extracted data for use in next step
+                    if extracted_data:
+                        st.session_state.rcm_extracted_data = extracted_data
+                    
                     st.rerun()
     
     def _render_mode_selection(self):
