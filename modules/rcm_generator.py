@@ -822,7 +822,7 @@ class RCMGenerator:
                 st.markdown("---")
     
     def _display_rcm_details(self, rcm_id: int):
-        """Display detailed RCM information"""
+        """Display detailed RCM information in horizontal dialog"""
         try:
             # Get RCM analysis
             rcm_query = "SELECT * FROM rcm_analysis WHERE id = %s"
@@ -832,64 +832,110 @@ class RCMGenerator:
             items_query = "SELECT * FROM rcm_items WHERE rcm_id = %s ORDER BY id"
             rcm_items = self.db_manager.fetch_data(items_query, (rcm_id,))
             
-            # Display in expander
-            with st.expander(f"📋 Detailed View: {rcm['title']}", expanded=True):
-                # RCM Summary
+            # Open dialog modal
+            @st.dialog(f"📋 RCM Details: {rcm['title']}", width="large")
+            def show_rcm_dialog():
+                # RCM Summary in horizontal layout
                 st.markdown("### 📊 RCM Summary")
-                col1, col2, col3 = st.columns(3)
                 
+                # First row of summary
+                col1, col2, col3, col4 = st.columns(4)
                 with col1:
                     st.write(f"**Title:** {rcm['title']}")
-                    st.write(f"**Plant:** {rcm.get('plant', 'N/A')}")
-                    st.write(f"**Equipment Tag:** {rcm.get('equipment_tag', 'N/A')}")
-                
                 with col2:
+                    st.write(f"**Plant:** {rcm.get('plant', 'N/A')}")
+                with col3:
+                    st.write(f"**Equipment Tag:** {rcm.get('equipment_tag', 'N/A')}")
+                with col4:
                     st.write(f"**Equipment Class:** {rcm.get('equipment_class', 'N/A')}")
-                    st.write(f"**Analyst:** {rcm.get('analyst', 'N/A')}")
-                    st.write(f"**Status:** {rcm.get('status', 'N/A')}")
                 
+                # Second row of summary
+                col1, col2, col3, col4 = st.columns(4)
+                with col1:
+                    st.write(f"**Analyst:** {rcm.get('analyst', 'N/A')}")
+                with col2:
+                    st.write(f"**Analysis Date:** {rcm.get('analysis_date', 'N/A')}")
                 with col3:
                     st.write(f"**Production Loss:** ${rcm.get('production_loss_per_day', 0):,.2f}/day")
-                    st.write(f"**Analysis Date:** {rcm.get('analysis_date', 'N/A')}")
-                    if rcm.get('ai_generated'):
-                        st.write("**Type:** 🤖 AI Generated")
+                with col4:
+                    status_color = "🟢" if rcm.get('status') == 'Approved' else "🟡" if rcm.get('status') == 'Submitted' else "⚪"
+                    ai_badge = "🤖 AI" if rcm.get('ai_generated') else ""
+                    st.write(f"**Status:** {status_color} {rcm.get('status', 'N/A')} {ai_badge}")
                 
-                # RCM Items
-                st.markdown("### 📋 RCM Items")
-                st.write(f"**Total Items:** {len(rcm_items)}")
+                st.markdown("---")
+                
+                # RCM Items with horizontal layout
+                st.markdown(f"### 📋 RCM Items ({len(rcm_items)} items)")
                 
                 for idx, item in enumerate(rcm_items):
-                    with st.expander(f"Item {idx + 1}: {item.get('system')} - {item.get('failure_mode')}", expanded=False):
-                        col1, col2 = st.columns(2)
-                        
+                    with st.expander(f"**Item {idx + 1}:** {item.get('system')} - {item.get('failure_mode')}", expanded=False):
+                        # System Information - Horizontal layout
+                        st.markdown("**System & Failure Information**")
+                        col1, col2, col3, col4 = st.columns(4)
                         with col1:
                             st.write(f"**System:** {item.get('system')}")
-                            st.text_area("Functions", value=item.get('functions', 'N/A'), height=60, disabled=True, key=f"func_{idx}")
-                            st.text_area("Functional Failure", value=item.get('functional_failure', 'N/A'), height=60, disabled=True, key=f"ff_{idx}")
+                        with col2:
                             st.write(f"**Failure Mode:** {item.get('failure_mode')}")
-                            st.text_area("Failure Cause", value=item.get('failure_cause', 'N/A'), height=60, disabled=True, key=f"fc_{idx}")
+                        with col3:
                             st.write(f"**Mechanism:** {item.get('failure_mechanism', 'N/A')}")
+                        with col4:
+                            st.write(f"**Task Type:** {item.get('task_type')}")
+                        
+                        # Functions and Failures - Horizontal layout
+                        col1, col2 = st.columns(2)
+                        with col1:
+                            st.text_area("Functions", value=item.get('functions', 'N/A'), height=80, disabled=True, key=f"func_{rcm_id}_{idx}")
+                        with col2:
+                            st.text_area("Functional Failure", value=item.get('functional_failure', 'N/A'), height=80, disabled=True, key=f"ff_{rcm_id}_{idx}")
+                        
+                        # Failure details - Horizontal layout
+                        col1, col2 = st.columns(2)
+                        with col1:
+                            st.text_area("Failure Cause", value=item.get('failure_cause', 'N/A'), height=80, disabled=True, key=f"fc_{rcm_id}_{idx}")
+                        with col2:
+                            st.text_area("Task Details", value=item.get('task_details', 'N/A'), height=80, disabled=True, key=f"td_{rcm_id}_{idx}")
+                        
+                        st.markdown("---")
+                        
+                        # Risk Assessment - Horizontal layout
+                        st.markdown("**Risk Assessment & Task Information**")
+                        col1, col2, col3, col4 = st.columns(4)
+                        
+                        with col1:
+                            st.markdown("**Unmitigated Risk**")
+                            st.write(f"Probability: **{item.get('unmitigated_probability')}**")
+                            st.write(f"Value: {item.get('unmitigated_probability_value')}")
+                            st.write(f"Consequence: **{item.get('unmitigated_consequence')}**")
+                            st.write(f"Value: ${item.get('unmitigated_consequence_value', 0):,.2f}")
+                            st.write(f"**Effect:** ${item.get('failure_effect', 0):,.2f}")
                         
                         with col2:
-                            st.write(f"**Unmitigated Risk:**")
-                            st.write(f"- Probability: {item.get('unmitigated_probability')} ({item.get('unmitigated_probability_value')})")
-                            st.write(f"- Consequence: {item.get('unmitigated_consequence')} (${item.get('unmitigated_consequence_value', 0):,.2f})")
-                            st.write(f"- Effect: ${item.get('failure_effect', 0):,.2f}")
-                            
-                            st.write(f"**Task:** {item.get('task_type')}")
-                            st.text_area("Task Details", value=item.get('task_details', 'N/A'), height=60, disabled=True, key=f"td_{idx}")
-                            st.write(f"**Cost:** ${item.get('task_cost', 0):,.2f}")
-                            st.write(f"**Frequency:** {item.get('task_frequency')}")
-                            
-                            st.write(f"**Mitigated Risk:**")
-                            st.write(f"- Probability: {item.get('mitigated_probability')} ({item.get('mitigated_probability_value')})")
-                            st.write(f"- Consequence: {item.get('mitigated_consequence')} (${item.get('mitigated_consequence_value', 0):,.2f})")
-                            st.write(f"- Effect: ${item.get('mitigated_effect', 0):,.2f}")
-                            
+                            st.markdown("**Maintenance Task**")
+                            st.write(f"Frequency: {item.get('task_frequency')}")
+                            st.write(f"Cost: ${item.get('task_cost', 0):,.2f}")
+                            st.write(f"Responsibility: {item.get('responsibility', 'N/A')}")
+                        
+                        with col3:
+                            st.markdown("**Mitigated Risk**")
+                            st.write(f"Probability: **{item.get('mitigated_probability')}**")
+                            st.write(f"Value: {item.get('mitigated_probability_value')}")
+                            st.write(f"Consequence: **{item.get('mitigated_consequence')}**")
+                            st.write(f"Value: ${item.get('mitigated_consequence_value', 0):,.2f}")
+                            st.write(f"**Effect:** ${item.get('mitigated_effect', 0):,.2f}")
+                        
+                        with col4:
+                            st.markdown("**Cost-Benefit**")
                             bcr = item.get('bcr', 0)
                             bcr_color = "🟢" if bcr > 1 else "🔴"
-                            st.write(f"**BCR:** {bcr_color} {bcr:.2f}")
-                            st.write(f"**Responsibility:** {item.get('responsibility', 'N/A')}")
+                            st.metric("BCR", f"{bcr:.2f}", delta=bcr_color)
+                            
+                            risk_reduction = item.get('failure_effect', 0) - item.get('mitigated_effect', 0)
+                            st.write(f"**Risk Reduction:** ${risk_reduction:,.2f}")
+                        
+                        st.markdown("---")
+            
+            # Call the dialog
+            show_rcm_dialog()
                 
         except Exception as e:
             st.error(f"Error displaying RCM details: {str(e)}")
