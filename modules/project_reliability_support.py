@@ -218,20 +218,12 @@ class ProjectReliabilitySupport:
             return {"equipment": [], "process_conditions": [], "connections": []}
     
     def render(self):
-        """Render the Project Reliability Support interface"""
-        st.title("🏗️ Project Reliability Support")
+        """Render the Project Reliability Support interface with step-by-step wizard"""
+        st.title("🏗️ Project Reliability Support - Step-by-Step Wizard")
         st.markdown("""
-        **End-to-End Asset Management Solution**
+        **Guided Asset Management with Reliabot**
         
-        Upload P&ID drawings, O&M manuals, or OEM documentation to automatically generate:
-        - Asset master data (SAP-compliant)
-        - Criticality analysis
-        - Asset strategies (FMEA/generic)
-        - Spare parts recommendations
-        - Material master with BOM
-        
-        ✅ Review and approve each deliverable  
-        🔄 Route approved items to SAP
+        Reliabot will guide you through each step, sharing its analysis and waiting for your approval before proceeding.
         """)
         
         # SAP integration status
@@ -240,25 +232,738 @@ class ProjectReliabilitySupport:
         else:
             st.warning("⚠️ SAP Integration: Not configured (add SAP_API_URL and SAP_API_KEY)")
         
-        # Navigation tabs
-        tab1, tab2, tab3, tab4 = st.tabs([
-            "📁 New Project",
-            "📊 Project Dashboard",
-            "✅ Approval Queue",
-            "📤 SAP Routing History"
-        ])
+        # Initialize session state for wizard
+        if 'selected_project_id' not in st.session_state:
+            st.session_state.selected_project_id = None
+        if 'wizard_stage' not in st.session_state:
+            st.session_state.wizard_stage = 0
         
-        with tab1:
-            self._render_new_project()
+        # Project selection or creation
+        st.markdown("---")
+        st.subheader("Select a Project")
         
-        with tab2:
-            self._render_project_dashboard()
+        # Get all projects
+        projects = self._get_all_projects()
         
-        with tab3:
-            self._render_approval_queue()
+        col1, col2 = st.columns([3, 1])
         
-        with tab4:
-            self._render_sap_history()
+        with col1:
+            if projects:
+                project_options = ["-- Create New Project --"] + [f"{p['project_code']} - {p['project_name']}" for p in projects]
+                selected = st.selectbox("Choose existing project or create new:", project_options)
+                
+                if selected != "-- Create New Project --":
+                    # Extract project_id from selection
+                    selected_code = selected.split(" - ")[0]
+                    selected_project = next((p for p in projects if p['project_code'] == selected_code), None)
+                    if selected_project:
+                        st.session_state.selected_project_id = selected_project['id']
+            else:
+                st.info("No existing projects. Create your first project below.")
+                st.session_state.selected_project_id = None
+        
+        with col2:
+            if st.button("🔄 Refresh Projects"):
+                st.rerun()
+        
+        st.markdown("---")
+        
+        # Show wizard if project selected, otherwise show creation form
+        if st.session_state.selected_project_id:
+            self._render_wizard(st.session_state.selected_project_id)
+        else:
+            self._render_project_creation_form()
+    
+    def _render_project_creation_form(self):
+        """Render simple project creation form"""
+        st.subheader("📝 Create New Project")
+        
+        col1, col2 = st.columns(2)
+        
+        with col1:
+            project_name = st.text_input("Project Name *", placeholder="e.g., Gas Processing Unit")
+            project_code = st.text_input("Project Code *", placeholder="e.g., GPU-2025-001")
+        
+        with col2:
+            plant_location = st.text_input("Plant Location *", placeholder="e.g., Houston Refinery")
+            project_type = st.selectbox("Project Type *", ["New Installation", "Brownfield Expansion", "Revamp/Upgrade", "Replacement"])
+        
+        industry_sector = st.selectbox("Industry Sector *", ["Oil & Gas", "Petrochemical", "Refining", "Power Generation", "Chemical Processing", "Other"])
+        
+        if st.button("✅ Create Project", type="primary"):
+            if not project_name or not project_code or not plant_location:
+                st.error("❌ Please fill in all required fields marked with *")
+                return
+            
+            try:
+                project_data = {
+                    'project_name': project_name,
+                    'project_code': project_code,
+                    'plant_location': plant_location,
+                    'project_type': project_type,
+                    'industry_sector': industry_sector,
+                    'criticality_context': '',
+                    'auto_route_sap': False
+                }
+                
+                project_id = self._save_project(project_data)
+                st.success(f"✅ Project '{project_name}' created! Now upload documents to begin.")
+                st.session_state.selected_project_id = project_id
+                st.rerun()
+                
+            except ValueError as e:
+                st.error(str(e))
+            except Exception as e:
+                st.error(f"Error creating project: {str(e)}")
+    
+    def _render_wizard(self, project_id: str):
+        """Render step-by-step wizard interface"""
+        # Get project details
+        project = self._get_project_by_id(project_id)
+        if not project:
+            st.error("Project not found")
+            return
+        
+        # Parse stage data
+        current_stage = project.get('current_stage', 'upload')
+        stage_data = project.get('stage_data', {})
+        if isinstance(stage_data, str):
+            stage_data = json.loads(stage_data)
+        stage_status = project.get('stage_status', {})
+        if isinstance(stage_status, str):
+            stage_status = json.loads(stage_status)
+        
+        # Define wizard stages
+        stages = [
+            {"id": "upload", "name": "📄 Upload Documents", "num": 1},
+            {"id": "scan", "name": "🔍 P&ID Analysis", "num": 2},
+            {"id": "equipment", "name": "⚙️ Equipment Review", "num": 3},
+            {"id": "asset_master", "name": "📋 Asset Master", "num": 4},
+            {"id": "criticality", "name": "⚠️ Criticality", "num": 5},
+            {"id": "strategy", "name": "🛠️ Strategy", "num": 6},
+            {"id": "spares", "name": "📦 Spares & BOM", "num": 7}
+        ]
+        
+        # Show project info
+        st.info(f"**Project:** {project['project_name']} ({project['project_code']}) | **Location:** {project['plant_location']}")
+        
+        # Progress bar
+        current_stage_num = next((s['num'] for s in stages if s['id'] == current_stage), 1)
+        progress = (current_stage_num - 1) / len(stages)
+        st.progress(progress, text=f"Stage {current_stage_num} of {len(stages)}")
+        
+        # Stage indicator
+        st.markdown("### Workflow Progress")
+        cols = st.columns(len(stages))
+        for idx, stage in enumerate(stages):
+            with cols[idx]:
+                if stage['id'] == current_stage:
+                    st.markdown(f"**🔵 {stage['num']}**")
+                    st.markdown(f"<small>{stage['name']}</small>", unsafe_allow_html=True)
+                elif stage_status.get(stage['id']) == 'approved':
+                    st.markdown(f"✅ {stage['num']}")
+                    st.markdown(f"<small>{stage['name']}</small>", unsafe_allow_html=True)
+                else:
+                    st.markdown(f"⚪ {stage['num']}")
+                    st.markdown(f"<small>{stage['name']}</small>", unsafe_allow_html=True)
+        
+        st.markdown("---")
+        
+        # Render current stage
+        if current_stage == 'upload':
+            self._render_stage_upload(project_id, project)
+        elif current_stage == 'scan':
+            self._render_stage_scan(project_id, project, stage_data)
+        elif current_stage == 'equipment':
+            self._render_stage_equipment(project_id, project, stage_data)
+        elif current_stage == 'asset_master':
+            self._render_stage_asset_master(project_id, project, stage_data)
+        elif current_stage == 'criticality':
+            self._render_stage_criticality(project_id, project, stage_data)
+        elif current_stage == 'strategy':
+            self._render_stage_strategy(project_id, project, stage_data)
+        elif current_stage == 'spares':
+            self._render_stage_spares(project_id, project, stage_data)
+    
+    def _render_stage_upload(self, project_id: str, project: Dict):
+        """Stage 1: Upload Documents"""
+        st.subheader("📄 Stage 1: Upload Documents")
+        st.markdown("Upload your P&ID diagrams, OEM manuals, and technical documentation.")
+        
+        uploaded_files = st.file_uploader(
+            "Select Documents (P&ID, OEM Manuals, Spare Parts Catalogs)",
+            type=['pdf', 'png', 'jpg', 'jpeg', 'docx', 'xlsx', 'csv'],
+            accept_multiple_files=True,
+            key=f"uploader_{project_id}"
+        )
+        
+        if uploaded_files:
+            st.success(f"✅ {len(uploaded_files)} document(s) selected")
+            
+            with st.expander("📋 View Uploaded Documents"):
+                for idx, file in enumerate(uploaded_files, 1):
+                    file_type = file.name.split('.')[-1].upper()
+                    st.write(f"{idx}. **{file.name}** ({file_type}, {file.size / 1024:.1f} KB)")
+            
+            if st.button("✅ Upload & Proceed to P&ID Scanning", type="primary"):
+                with st.spinner("Uploading documents..."):
+                    # Save documents and extract text
+                    all_documents_text = []
+                    for file in uploaded_files:
+                        file_extension = file.name.split('.')[-1].lower()
+                        
+                        # Determine document type
+                        if 'pid' in file.name.lower() or 'p&id' in file.name.lower():
+                            doc_type = 'P&ID'
+                        elif 'manual' in file.name.lower() or 'oem' in file.name.lower():
+                            doc_type = 'OEM Manual'
+                        else:
+                            doc_type = 'Technical Document'
+                        
+                        # Extract text
+                        if file_extension == 'pdf':
+                            parsed_result = DocumentParser.parse_file(file)
+                            extracted_text = parsed_result.get('content', '') if parsed_result else ''
+                        else:
+                            extracted_text = ""
+                        
+                        all_documents_text.append({
+                            'filename': file.name,
+                            'type': doc_type,
+                            'content': extracted_text
+                        })
+                        
+                        # Save document reference
+                        self._save_project_document(project_id, file.name, doc_type, file.size)
+                    
+                    # Update project stage and save document data
+                    self._update_project_stage(project_id, 'scan', {'documents': all_documents_text})
+                    st.success("✅ Documents uploaded! Moving to P&ID Analysis...")
+                    st.rerun()
+        else:
+            st.info("👆 Please upload at least one document to proceed")
+    
+    def _render_stage_scan(self, project_id: str, project: Dict, stage_data: Dict):
+        """Stage 2: P&ID Scanning and Analysis"""
+        st.subheader("🔍 Stage 2: Reliabot P&ID Analysis")
+        
+        documents = stage_data.get('scan', {}).get('documents', stage_data.get('documents', []))
+        
+        if not documents:
+            st.warning("⚠️ No documents found. Please go back to upload stage.")
+            return
+        
+        # Check if analysis already done
+        if 'pid_analysis' not in stage_data.get('scan', {}):
+            st.info("🤖 **Reliabot is ready to analyze your documents...**")
+            
+            if st.button("🚀 Start Reliabot Analysis", type="primary"):
+                with st.spinner("🔍 Reliabot is scanning P&IDs and extracting equipment details..."):
+                    # Perform P&ID analysis
+                    pid_analysis = self._analyze_pid_with_reliabot(documents, project)
+                    
+                    # Save analysis results
+                    scan_data = stage_data.get('scan', {})
+                    scan_data['documents'] = documents
+                    scan_data['pid_analysis'] = pid_analysis
+                    self._update_stage_data(project_id, 'scan', scan_data)
+                    st.rerun()
+        else:
+            # Show analysis results
+            pid_analysis = stage_data['scan']['pid_analysis']
+            
+            st.success("✅ **Reliabot P&ID Analysis Complete!**")
+            
+            # Reliabot's Understanding
+            st.markdown("### 🤖 Reliabot's Understanding of Your Documents")
+            
+            col1, col2, col3 = st.columns(3)
+            
+            with col1:
+                st.metric("📄 Documents Analyzed", len(documents))
+            with col2:
+                st.metric("⚙️ Equipment Found", len(pid_analysis.get('equipment', [])))
+            with col3:
+                st.metric("🔧 Instruments Found", len(pid_analysis.get('instrumentation', [])))
+            
+            # Process Summary
+            if pid_analysis.get('process_summary'):
+                st.info(f"**Process Overview:** {pid_analysis['process_summary']}")
+            
+            # Equipment Summary
+            st.markdown("### ⚙️ Equipment Identified")
+            equipment = pid_analysis.get('equipment', [])
+            if equipment:
+                df_data = []
+                for eq in equipment:
+                    df_data.append({
+                        'Tag': eq.get('tag', 'N/A'),
+                        'Type': eq.get('type', 'N/A'),
+                        'Description': eq.get('description', 'N/A'),
+                        'Service': eq.get('service', 'N/A'),
+                        'Capacity': eq.get('capacity', 'N/A'),
+                        'Pressure': eq.get('operating_pressure', eq.get('design_pressure', 'N/A')),
+                        'Temperature': eq.get('operating_temperature', eq.get('design_temperature', 'N/A'))
+                    })
+                df = pd.DataFrame(df_data)
+                st.dataframe(df, use_container_width=True)
+            else:
+                st.warning("No equipment found in documents")
+            
+            # User feedback section
+            st.markdown("---")
+            st.markdown("### 💬 Your Input")
+            user_notes = st.text_area(
+                "Add any additional information or corrections:",
+                placeholder="Example: Equipment P-105 is actually a backup pump, not primary...",
+                height=100,
+                key=f"scan_notes_{project_id}"
+            )
+            
+            col1, col2 = st.columns(2)
+            
+            with col1:
+                if st.button("✅ Approve & Continue to Equipment Review", type="primary"):
+                    # Save notes if any
+                    if user_notes:
+                        self._save_stage_notes(project_id, 'scan', user_notes)
+                    
+                    # Mark as approved and move to next stage
+                    self._approve_stage(project_id, 'scan')
+                    self._update_project_stage(project_id, 'equipment')
+                    st.success("✅ Moving to Equipment Review...")
+                    st.rerun()
+            
+            with col2:
+                if st.button("🔄 Request Re-scan"):
+                    # Clear analysis and rescan
+                    scan_data = stage_data.get('scan', {})
+                    if 'pid_analysis' in scan_data:
+                        del scan_data['pid_analysis']
+                    self._update_stage_data(project_id, 'scan', scan_data)
+                    st.info("Analysis cleared. Click 'Start Reliabot Analysis' to rescan.")
+                    st.rerun()
+    
+    def _render_stage_equipment(self, project_id: str, project: Dict, stage_data: Dict):
+        """Stage 3: Equipment Inventory Review"""
+        st.subheader("⚙️ Stage 3: Equipment Inventory Review")
+        
+        pid_analysis = stage_data.get('scan', {}).get('pid_analysis', {})
+        equipment = pid_analysis.get('equipment', [])
+        
+        if not equipment:
+            st.warning("⚠️ No equipment found in previous stage.")
+            return
+        
+        st.markdown(f"**Reliabot identified {len(equipment)} equipment items.** Review the list below and add any missing context.")
+        
+        # Show equipment list
+        for idx, eq in enumerate(equipment, 1):
+            with st.expander(f"**{idx}. {eq.get('tag', 'N/A')} - {eq.get('description', 'N/A')}**"):
+                col1, col2 = st.columns(2)
+                
+                with col1:
+                    st.write(f"**Type:** {eq.get('type', 'N/A')}")
+                    st.write(f"**Service:** {eq.get('service', 'N/A')}")
+                    st.write(f"**Capacity:** {eq.get('capacity', 'N/A')}")
+                
+                with col2:
+                    st.write(f"**Pressure:** {eq.get('operating_pressure', 'N/A')}")
+                    st.write(f"**Temperature:** {eq.get('operating_temperature', 'N/A')}")
+                    st.write(f"**Fluid:** {eq.get('fluid', 'N/A')}")
+        
+        # User input
+        st.markdown("---")
+        st.markdown("### 💬 Additional Context")
+        user_context = st.text_area(
+            "Provide any additional equipment details, corrections, or context:",
+            placeholder="Example: Add details about manufacturer, model numbers, or critical operating parameters...",
+            height=150,
+            key=f"equipment_context_{project_id}"
+        )
+        
+        col1, col2 = st.columns(2)
+        
+        with col1:
+            if st.button("✅ Approve & Generate Asset Master Data", type="primary"):
+                if user_context:
+                    self._save_stage_notes(project_id, 'equipment', user_context)
+                
+                self._approve_stage(project_id, 'equipment')
+                self._update_project_stage(project_id, 'asset_master')
+                st.success("✅ Generating Asset Master Data...")
+                st.rerun()
+        
+        with col2:
+            if st.button("⬅️ Go Back to P&ID Analysis"):
+                self._update_project_stage(project_id, 'scan')
+                st.rerun()
+    
+    def _render_stage_asset_master(self, project_id: str, project: Dict, stage_data: Dict):
+        """Stage 4: Asset Master Data Generation and Review"""
+        st.subheader("📋 Stage 4: SAP Asset Master Data")
+        
+        # Check if asset master data already generated
+        if 'asset_master' not in stage_data or not stage_data.get('asset_master', {}).get('assets'):
+            st.info("🤖 **Reliabot is ready to generate SAP-compliant asset master data...**")
+            
+            if st.button("🚀 Generate Asset Master Records", type="primary"):
+                with st.spinner("🤖 Reliabot is creating SAP asset master records..."):
+                    documents = stage_data.get('scan', {}).get('documents', [])
+                    pid_analysis = stage_data.get('scan', {}).get('pid_analysis', {})
+                    equipment_notes = stage_data.get('notes', {}).get('equipment', '')
+                    
+                    # Generate asset master data
+                    assets = self._generate_asset_master_for_wizard(project, documents, pid_analysis, equipment_notes)
+                    
+                    # Save to stage data
+                    asset_data = {'assets': assets}
+                    self._update_stage_data(project_id, 'asset_master', asset_data)
+                    st.success("✅ Asset Master Data Generated!")
+                    st.rerun()
+        else:
+            # Show generated assets
+            assets = stage_data['asset_master']['assets']
+            
+            st.success(f"✅ **Reliabot generated {len(assets)} SAP Asset Master Records!**")
+            
+            # Display assets
+            for idx, asset in enumerate(assets, 1):
+                with st.expander(f"**Asset {idx}: {asset.get('Equipment Description', 'N/A')}**"):
+                    col1, col2 = st.columns(2)
+                    
+                    with col1:
+                        st.write(f"**Equipment Number:** {asset.get('Equipment Number', 'N/A')}")
+                        st.write(f"**Asset Class:** {asset.get('Asset Class', 'N/A')}")
+                        st.write(f"**Manufacturer:** {asset.get('Manufacturer', 'N/A')}")
+                        st.write(f"**Model Number:** {asset.get('Model Number', 'N/A')}")
+                        st.write(f"**Functional Location:** {asset.get('Functional Location', 'N/A')}")
+                    
+                    with col2:
+                        st.write(f"**Technical Specifications:** {asset.get('Technical Specifications', 'N/A')}")
+                        st.write(f"**Construction Type:** {asset.get('Construction Type', 'N/A')}")
+                        st.write(f"**Material:** {asset.get('Material', 'N/A')}")
+                        st.write(f"**Work Center:** {asset.get('Main Work Center', 'N/A')}")
+            
+            # User input
+            st.markdown("---")
+            st.markdown("### 💬 Review & Feedback")
+            user_feedback = st.text_area(
+                "Any corrections or additional details for asset master data?",
+                placeholder="Example: Update manufacturer for P-101 to XYZ Corp...",
+                height=100,
+                key=f"asset_feedback_{project_id}"
+            )
+            
+            col1, col2, col3 = st.columns(3)
+            
+            with col1:
+                if st.button("✅ Approve & Move to Criticality", type="primary"):
+                    if user_feedback:
+                        self._save_stage_notes(project_id, 'asset_master', user_feedback)
+                    
+                    self._approve_stage(project_id, 'asset_master')
+                    self._update_project_stage(project_id, 'criticality')
+                    st.success("✅ Moving to Criticality Analysis...")
+                    st.rerun()
+            
+            with col2:
+                if st.button("🔄 Regenerate"):
+                    # Clear asset data
+                    self._update_stage_data(project_id, 'asset_master', {})
+                    st.rerun()
+            
+            with col3:
+                if st.button("⬅️ Go Back"):
+                    self._update_project_stage(project_id, 'equipment')
+                    st.rerun()
+    
+    def _render_stage_criticality(self, project_id: str, project: Dict, stage_data: Dict):
+        """Stage 5: Criticality Analysis"""
+        st.subheader("⚠️ Stage 5: Equipment Criticality Analysis")
+        
+        assets = stage_data.get('asset_master', {}).get('assets', [])
+        
+        if not assets:
+            st.warning("⚠️ No assets found. Please complete Asset Master stage first.")
+            return
+        
+        # Check if criticality analysis done
+        if 'criticality' not in stage_data or not stage_data.get('criticality', {}).get('analysis'):
+            st.info("🤖 **Reliabot needs additional context to perform criticality analysis...**")
+            
+            st.markdown("### 💬 Provide Criticality Context")
+            
+            safety_context = st.text_area(
+                "Safety Impact Context:",
+                placeholder="Example: High pressure systems, toxic fluids, confined spaces...",
+                height=80,
+                key=f"safety_context_{project_id}"
+            )
+            
+            env_context = st.text_area(
+                "Environmental Impact Context:",
+                placeholder="Example: Potential for spills, emissions, groundwater contamination...",
+                height=80,
+                key=f"env_context_{project_id}"
+            )
+            
+            prod_context = st.text_area(
+                "Production Impact Context:",
+                placeholder="Example: Critical path equipment, no redundancy, long lead time spares...",
+                height=80,
+                key=f"prod_context_{project_id}"
+            )
+            
+            if st.button("🚀 Perform Criticality Analysis", type="primary"):
+                with st.spinner("🤖 Reliabot is analyzing equipment criticality..."):
+                    # Generate criticality analysis
+                    criticality_data = self._generate_criticality_for_wizard(
+                        project, assets, safety_context, env_context, prod_context
+                    )
+                    
+                    # Save to stage data
+                    self._update_stage_data(project_id, 'criticality', {'analysis': criticality_data})
+                    st.success("✅ Criticality Analysis Complete!")
+                    st.rerun()
+        else:
+            # Show criticality results
+            criticality_data = stage_data['criticality']['analysis']
+            
+            st.success(f"✅ **Criticality Analysis Complete for {len(criticality_data)} assets!**")
+            
+            # Group by criticality class
+            class_counts = {}
+            for item in criticality_data:
+                crit_class = item.get('Criticality Class', 'Unknown')
+                class_counts[crit_class] = class_counts.get(crit_class, 0) + 1
+            
+            col1, col2, col3, col4 = st.columns(4)
+            with col1:
+                st.metric("Class A (Critical)", class_counts.get('Class A', 0))
+            with col2:
+                st.metric("Class B (High)", class_counts.get('Class B', 0))
+            with col3:
+                st.metric("Class C (Medium)", class_counts.get('Class C', 0))
+            with col4:
+                st.metric("Class D (Low)", class_counts.get('Class D', 0))
+            
+            # Show details
+            for item in criticality_data:
+                with st.expander(f"**{item.get('Equipment', 'N/A')} - {item.get('Criticality Class', 'N/A')}**"):
+                    col1, col2 = st.columns(2)
+                    
+                    with col1:
+                        st.write(f"**Safety Impact:** {item.get('Safety Impact', 'N/A')}/5")
+                        st.write(f"**Environmental Impact:** {item.get('Environmental Impact', 'N/A')}/5")
+                    
+                    with col2:
+                        st.write(f"**Production Impact:** {item.get('Production Impact', 'N/A')}/5")
+                        st.write(f"**Cost Impact:** {item.get('Cost Impact', 'N/A')}/5")
+                    
+                    st.write(f"**Total Score:** {item.get('Total Score', 'N/A')}")
+                    st.write(f"**Justification:** {item.get('Justification', 'N/A')}")
+            
+            # User input
+            st.markdown("---")
+            user_feedback = st.text_area(
+                "Any feedback on criticality ratings?",
+                placeholder="Example: P-101 should be Class A due to no backup...",
+                height=100,
+                key=f"crit_feedback_{project_id}"
+            )
+            
+            col1, col2, col3 = st.columns(3)
+            
+            with col1:
+                if st.button("✅ Approve & Move to Strategy", type="primary"):
+                    if user_feedback:
+                        self._save_stage_notes(project_id, 'criticality', user_feedback)
+                    
+                    self._approve_stage(project_id, 'criticality')
+                    self._update_project_stage(project_id, 'strategy')
+                    st.success("✅ Moving to Strategy Assignment...")
+                    st.rerun()
+            
+            with col2:
+                if st.button("🔄 Regenerate"):
+                    self._update_stage_data(project_id, 'criticality', {})
+                    st.rerun()
+            
+            with col3:
+                if st.button("⬅️ Go Back"):
+                    self._update_project_stage(project_id, 'asset_master')
+                    st.rerun()
+    
+    def _render_stage_strategy(self, project_id: str, project: Dict, stage_data: Dict):
+        """Stage 6: Maintenance Strategy Assignment"""
+        st.subheader("🛠️ Stage 6: Maintenance Strategy Assignment")
+        
+        assets = stage_data.get('asset_master', {}).get('assets', [])
+        criticality_data = stage_data.get('criticality', {}).get('analysis', [])
+        
+        if not criticality_data:
+            st.warning("⚠️ Please complete Criticality Analysis first.")
+            return
+        
+        # Check if strategy generated
+        if 'strategy' not in stage_data or not stage_data.get('strategy', {}).get('strategies'):
+            st.info("🤖 **Reliabot is ready to assign maintenance strategies...**")
+            
+            st.markdown("### 💬 Strategy Preferences")
+            
+            strategy_pref = st.text_area(
+                "Any specific maintenance strategy preferences?",
+                placeholder="Example: Prefer condition-based monitoring for rotating equipment, preventive for static...",
+                height=100,
+                key=f"strategy_pref_{project_id}"
+            )
+            
+            if st.button("🚀 Generate Maintenance Strategies", type="primary"):
+                with st.spinner("🤖 Reliabot is assigning strategies based on criticality..."):
+                    # Generate strategies
+                    strategies = self._generate_strategies_for_wizard(
+                        project, assets, criticality_data, strategy_pref
+                    )
+                    
+                    self._update_stage_data(project_id, 'strategy', {'strategies': strategies})
+                    st.success("✅ Strategies Generated!")
+                    st.rerun()
+        else:
+            # Show strategies
+            strategies = stage_data['strategy']['strategies']
+            
+            st.success(f"✅ **Maintenance Strategies Assigned for {len(strategies)} assets!**")
+            
+            for strat in strategies:
+                with st.expander(f"**{strat.get('Equipment', 'N/A')} - {strat.get('Strategy Type', 'N/A')}**"):
+                    st.write(f"**Criticality:** {strat.get('Criticality', 'N/A')}")
+                    st.write(f"**Strategy:** {strat.get('Strategy Type', 'N/A')}")
+                    st.write(f"**Justification:** {strat.get('Justification', 'N/A')}")
+                    
+                    if strat.get('Maintenance Tasks'):
+                        st.write("**Maintenance Tasks:**")
+                        for task in strat['Maintenance Tasks']:
+                            st.write(f"- {task}")
+            
+            # User input
+            st.markdown("---")
+            user_feedback = st.text_area(
+                "Feedback on strategies?",
+                placeholder="Example: Add vibration monitoring for C-201...",
+                height=100,
+                key=f"strategy_feedback_{project_id}"
+            )
+            
+            col1, col2, col3 = st.columns(3)
+            
+            with col1:
+                if st.button("✅ Approve & Move to Spares/BOM", type="primary"):
+                    if user_feedback:
+                        self._save_stage_notes(project_id, 'strategy', user_feedback)
+                    
+                    self._approve_stage(project_id, 'strategy')
+                    self._update_project_stage(project_id, 'spares')
+                    st.success("✅ Moving to Spares & BOM...")
+                    st.rerun()
+            
+            with col2:
+                if st.button("🔄 Regenerate"):
+                    self._update_stage_data(project_id, 'strategy', {})
+                    st.rerun()
+            
+            with col3:
+                if st.button("⬅️ Go Back"):
+                    self._update_project_stage(project_id, 'criticality')
+                    st.rerun()
+    
+    def _render_stage_spares(self, project_id: str, project: Dict, stage_data: Dict):
+        """Stage 7: Spares and BOM"""
+        st.subheader("📦 Stage 7: Spare Parts & BOM Recommendations")
+        
+        assets = stage_data.get('asset_master', {}).get('assets', [])
+        criticality_data = stage_data.get('criticality', {}).get('analysis', [])
+        
+        if not assets:
+            st.warning("⚠️ Please complete previous stages first.")
+            return
+        
+        # Check if spares generated
+        if 'spares' not in stage_data or not stage_data.get('spares', {}).get('recommendations'):
+            st.info("🤖 **Reliabot is ready to extract spare parts recommendations...**")
+            
+            if st.button("🚀 Generate Spares & BOM", type="primary"):
+                with st.spinner("🤖 Reliabot is analyzing OEM documents for spare parts..."):
+                    documents = stage_data.get('scan', {}).get('documents', [])
+                    
+                    # Generate spares
+                    spares_data = self._generate_spares_for_wizard(project, assets, criticality_data, documents)
+                    
+                    self._update_stage_data(project_id, 'spares', {'recommendations': spares_data})
+                    st.success("✅ Spares & BOM Generated!")
+                    st.rerun()
+        else:
+            # Show spares
+            spares_data = stage_data['spares']['recommendations']
+            
+            st.success(f"✅ **Spare Parts Recommendations Complete!**")
+            
+            # Group by ABC classification
+            critical_count = sum(1 for s in spares_data if s.get('ABC Classification') == 'Critical Spare (A)')
+            recommended_count = sum(1 for s in spares_data if s.get('ABC Classification') == 'Recommended Spare (B)')
+            consumable_count = sum(1 for s in spares_data if s.get('ABC Classification') == 'Consumable (C)')
+            
+            col1, col2, col3 = st.columns(3)
+            with col1:
+                st.metric("Critical (A)", critical_count)
+            with col2:
+                st.metric("Recommended (B)", recommended_count)
+            with col3:
+                st.metric("Consumable (C)", consumable_count)
+            
+            # Show details
+            for spare in spares_data:
+                with st.expander(f"**{spare.get('Part Description', 'N/A')} - {spare.get('ABC Classification', 'N/A')}**"):
+                    col1, col2 = st.columns(2)
+                    
+                    with col1:
+                        st.write(f"**Part Number:** {spare.get('Part Number', 'N/A')}")
+                        st.write(f"**Equipment:** {spare.get('Equipment', 'N/A')}")
+                        st.write(f"**Min Stock:** {spare.get('Min Stock', 'N/A')}")
+                    
+                    with col2:
+                        st.write(f"**Max Stock:** {spare.get('Max Stock', 'N/A')}")
+                        st.write(f"**Lead Time:** {spare.get('Lead Time', 'N/A')}")
+                        st.write(f"**Supplier:** {spare.get('Supplier', 'N/A')}")
+            
+            # Final approval
+            st.markdown("---")
+            st.markdown("### ✅ Final Review")
+            
+            user_feedback = st.text_area(
+                "Final comments or adjustments needed?",
+                placeholder="Example: Add additional spares for critical equipment...",
+                height=100,
+                key=f"spares_feedback_{project_id}"
+            )
+            
+            col1, col2 = st.columns(2)
+            
+            with col1:
+                if st.button("✅ Approve & Complete Workflow", type="primary"):
+                    if user_feedback:
+                        self._save_stage_notes(project_id, 'spares', user_feedback)
+                    
+                    self._approve_stage(project_id, 'spares')
+                    self._update_project_stage(project_id, 'complete')
+                    st.success("🎉 Workflow Complete! All deliverables approved.")
+                    st.balloons()
+                    st.rerun()
+            
+            with col2:
+                if st.button("⬅️ Go Back"):
+                    self._update_project_stage(project_id, 'strategy')
+                    st.rerun()
     
     def _render_new_project(self):
         """Render new project creation interface"""
@@ -1130,6 +1835,201 @@ class ProjectReliabilitySupport:
                     pass
         
         return None
+    
+    # Wizard helper methods
+    def _update_project_stage(self, project_id: str, new_stage: str, initial_data: Dict = None):
+        """Update project's current stage"""
+        if initial_data:
+            # Merge with existing stage data
+            existing_project = self._get_project_by_id(project_id)
+            existing_stage_data = existing_project.get('stage_data', {})
+            if isinstance(existing_stage_data, str):
+                existing_stage_data = json.loads(existing_stage_data)
+            existing_stage_data[new_stage] = initial_data
+            
+            query = "UPDATE reliability_projects SET current_stage = %s, stage_data = %s, updated_at = %s WHERE id = %s"
+            self.db.execute_query(query, (new_stage, json.dumps(existing_stage_data), datetime.now(), project_id))
+        else:
+            query = "UPDATE reliability_projects SET current_stage = %s, updated_at = %s WHERE id = %s"
+            self.db.execute_query(query, (new_stage, datetime.now(), project_id))
+    
+    def _update_stage_data(self, project_id: str, stage_name: str, data: Dict):
+        """Update data for a specific stage"""
+        project = self._get_project_by_id(project_id)
+        stage_data = project.get('stage_data', {})
+        if isinstance(stage_data, str):
+            stage_data = json.loads(stage_data)
+        
+        stage_data[stage_name] = data
+        
+        query = "UPDATE reliability_projects SET stage_data = %s, updated_at = %s WHERE id = %s"
+        self.db.execute_query(query, (json.dumps(stage_data), datetime.now(), project_id))
+    
+    def _save_stage_notes(self, project_id: str, stage_name: str, notes: str):
+        """Save user notes for a stage"""
+        project = self._get_project_by_id(project_id)
+        stage_notes = project.get('stage_notes', {})
+        if isinstance(stage_notes, str):
+            stage_notes = json.loads(stage_notes)
+        
+        stage_notes[stage_name] = notes
+        
+        query = "UPDATE reliability_projects SET stage_notes = %s, updated_at = %s WHERE id = %s"
+        self.db.execute_query(query, (json.dumps(stage_notes), datetime.now(), project_id))
+    
+    def _approve_stage(self, project_id: str, stage_name: str):
+        """Mark a stage as approved"""
+        project = self._get_project_by_id(project_id)
+        stage_status = project.get('stage_status', {})
+        if isinstance(stage_status, str):
+            stage_status = json.loads(stage_status)
+        
+        stage_status[stage_name] = 'approved'
+        
+        query = "UPDATE reliability_projects SET stage_status = %s, updated_at = %s WHERE id = %s"
+        self.db.execute_query(query, (json.dumps(stage_status), datetime.now(), project_id))
+    
+    def _reject_stage(self, project_id: str, stage_name: str, reason: str):
+        """Mark a stage as rejected with reason"""
+        project = self._get_project_by_id(project_id)
+        stage_status = project.get('stage_status', {})
+        if isinstance(stage_status, str):
+            stage_status = json.loads(stage_status)
+        
+        stage_status[stage_name] = 'rejected'
+        
+        # Save rejection reason in notes
+        self._save_stage_notes(project_id, f"{stage_name}_rejection", reason)
+        
+        query = "UPDATE reliability_projects SET stage_status = %s, updated_at = %s WHERE id = %s"
+        self.db.execute_query(query, (json.dumps(stage_status), datetime.now(), project_id))
+    
+    def _generate_asset_master_for_wizard(self, project: Dict, documents: List[Dict], pid_analysis: Dict, user_notes: str) -> List[Dict]:
+        """Generate asset master data for wizard workflow"""
+        equipment_from_pid = pid_analysis.get('equipment', [])
+        
+        if not equipment_from_pid:
+            return []
+        
+        oem_docs = [doc for doc in documents if 'OEM' in doc.get('type', '') or 'manual' in doc.get('filename', '').lower()]
+        oem_context = "\n".join([doc.get('content', '')[:3000] for doc in oem_docs]) if oem_docs else "No OEM manuals"
+        
+        prompt = f"""
+        Generate SAP asset master records for the following equipment from P&ID analysis.
+        
+        PROJECT: {project.get('project_name')}
+        LOCATION: {project.get('plant_location')}
+        
+        EQUIPMENT FROM P&ID:
+        {json.dumps(equipment_from_pid[:10], indent=2)}
+        
+        USER NOTES: {user_notes if user_notes else "None"}
+        
+        OEM DOCUMENTATION:
+        {oem_context}
+        
+        For each equipment, create a JSON object with these fields:
+        - Equipment Number (use P&ID tag)
+        - Equipment Description
+        - Asset Class (PUMP, COMPRESSOR, HEAT-EXCHANGER, VESSEL, TANK, etc.)
+        - Technical Object Type
+        - Manufacturer
+        - Model Number  
+        - Technical Specifications (from P&ID: capacity, pressure, temperature)
+        - Functional Location
+        - Main Work Center
+        - Planning Plant
+        
+        Return JSON array of assets.
+        """
+        
+        response = self._call_ai(prompt)
+        assets = self._extract_json_from_response(response)
+        return assets if assets else []
+    
+    def _generate_criticality_for_wizard(self, project: Dict, assets: List[Dict], safety_ctx: str, env_ctx: str, prod_ctx: str) -> List[Dict]:
+        """Generate criticality analysis for wizard"""
+        prompt = f"""
+        Perform criticality analysis for equipment assets.
+        
+        PROJECT CONTEXT:
+        - Safety: {safety_ctx}
+        - Environmental: {env_ctx}
+        - Production: {prod_ctx}
+        
+        ASSETS:
+        {json.dumps(assets[:10], indent=2)}
+        
+        For each asset, assign scores (1-5) for:
+        1. Safety Impact
+        2. Environmental Impact
+        3. Production Impact
+        4. Cost Impact
+        
+        Calculate Total Score and assign Criticality Class:
+        - Class A (16-20): Critical
+        - Class B (11-15): High
+        - Class C (6-10): Medium
+        - Class D (1-5): Low
+        
+        Return JSON array with: Equipment, Safety Impact, Environmental Impact, Production Impact, Cost Impact, Total Score, Criticality Class, Justification
+        """
+        
+        response = self._call_ai(prompt)
+        criticality = self._extract_json_from_response(response)
+        return criticality if criticality else []
+    
+    def _generate_strategies_for_wizard(self, project: Dict, assets: List[Dict], criticality: List[Dict], preferences: str) -> List[Dict]:
+        """Generate maintenance strategies for wizard"""
+        prompt = f"""
+        Assign maintenance strategies based on criticality.
+        
+        PREFERENCES: {preferences if preferences else "Standard approach"}
+        
+        ASSETS WITH CRITICALITY:
+        {json.dumps(criticality[:10], indent=2)}
+        
+        Rules:
+        - Class A/B → FMEA-based strategy with detailed tasks
+        - Class C/D → Generic/Run-to-failure strategy
+        
+        Return JSON array with: Equipment, Criticality, Strategy Type, Justification, Maintenance Tasks (array)
+        """
+        
+        response = self._call_ai(prompt)
+        strategies = self._extract_json_from_response(response)
+        return strategies if strategies else []
+    
+    def _generate_spares_for_wizard(self, project: Dict, assets: List[Dict], criticality: List[Dict], documents: List[Dict]) -> List[Dict]:
+        """Generate spares recommendations for wizard"""
+        oem_docs = [doc for doc in documents if 'OEM' in doc.get('type', '') or 'manual' in doc.get('filename', '').lower() or 'spare' in doc.get('filename', '').lower()]
+        oem_context = "\n".join([doc.get('content', '')[:3000] for doc in oem_docs]) if oem_docs else "No spare parts documentation"
+        
+        prompt = f"""
+        Extract spare parts recommendations from OEM documentation.
+        
+        CRITICAL EQUIPMENT (Class A/B):
+        {json.dumps([c for c in criticality if c.get('Criticality Class') in ['Class A', 'Class B']][:5], indent=2)}
+        
+        OEM DOCUMENTATION:
+        {oem_context}
+        
+        For each spare part, provide:
+        - Part Number
+        - Part Description
+        - Equipment (which asset it belongs to)
+        - ABC Classification (Critical Spare (A), Recommended Spare (B), Consumable (C))
+        - Min Stock
+        - Max Stock
+        - Lead Time
+        - Supplier
+        
+        Return JSON array of spare parts.
+        """
+        
+        response = self._call_ai(prompt)
+        spares = self._extract_json_from_response(response)
+        return spares if spares else []
     
     # Database methods
     def _save_project(self, project_data: Dict) -> str:
