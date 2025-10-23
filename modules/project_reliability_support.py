@@ -55,6 +55,11 @@ class ProjectReliabilitySupport:
                 st.error(error_msg)
                 return json.dumps({"error": error_msg})
             
+            # Limit prompt size to avoid token limits (rough estimate: 1 token ≈ 4 chars)
+            max_chars = 12000  # ~3000 tokens for prompt, leaving room for response
+            if len(prompt) > max_chars:
+                prompt = prompt[:max_chars] + "\n\n[Content truncated due to length...]"
+            
             response = self.openai_client.chat.completions.create(
                 model="gpt-4",
                 messages=[
@@ -62,14 +67,17 @@ class ProjectReliabilitySupport:
                     {"role": "user", "content": prompt}
                 ],
                 temperature=0.7,
-                max_tokens=4000
+                max_tokens=3000
             )
             
             return response.choices[0].message.content
             
         except Exception as e:
             error_msg = f"AI call failed: {str(e)}"
-            st.error(error_msg)
+            st.error(f"❌ {error_msg}")
+            # Log more details
+            import traceback
+            st.error(f"Details: {traceback.format_exc()}")
             return json.dumps({"error": error_msg})
     
     def _analyze_pid_with_reliabot(self, documents: List[Dict], project_data: Dict) -> Dict:
@@ -83,10 +91,10 @@ class ProjectReliabilitySupport:
         if not pid_docs:
             return {"equipment": [], "process_conditions": [], "connections": []}
         
-        # Prepare P&ID context
+        # Prepare P&ID context (limit to avoid token limits)
         pid_context = "\n\n".join([
-            f"P&ID Document: {doc['filename']}\n{doc['content'][:8000]}"
-            for doc in pid_docs
+            f"P&ID Document: {doc['filename']}\n{doc['content'][:3000]}"
+            for doc in pid_docs[:3]  # Limit to first 3 documents
         ])
         
         prompt = f"""
