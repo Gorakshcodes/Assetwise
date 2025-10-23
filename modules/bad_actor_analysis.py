@@ -1143,22 +1143,22 @@ class BadActorAnalysis:
                 processed_count = 0
                 true_failures = 0
                 
-                for idx, row in df.iterrows():
+                for row_num, (_, row) in enumerate(df.iterrows()):
                     try:
                         # Extract work order data
                         wo_data = {
                             'work_order_number': str(row[wo_number_col]),
                             'equipment_tag': str(row[equipment_tag_col]),
                             'order_description': str(row[description_col]),
-                            'cost': float(row[cost_col]) if cost_col != 'None' and pd.notna(row.get(cost_col)) else 0,
-                            'downtime_hours': float(row[downtime_col]) if downtime_col != 'None' and pd.notna(row.get(downtime_col)) else 0,
-                            'damage_code': str(row[damage_code_col]) if damage_code_col != 'None' and pd.notna(row.get(damage_code_col)) else None,
-                            'cause_code': str(row[cause_code_col]) if cause_code_col != 'None' and pd.notna(row.get(cause_code_col)) else None,
+                            'cost': float(row[cost_col]) if cost_col != 'None' and pd.notna(row[cost_col]) else 0,
+                            'downtime_hours': float(row[downtime_col]) if downtime_col != 'None' and pd.notna(row[downtime_col]) else 0,
+                            'damage_code': str(row[damage_code_col]) if damage_code_col != 'None' and pd.notna(row[damage_code_col]) else None,
+                            'cause_code': str(row[cause_code_col]) if cause_code_col != 'None' and pd.notna(row[cause_code_col]) else None,
                             'batch_id': batch_id
                         }
                         
                         # AI validation for true failure
-                        status_text.text(f"Analyzing work order {idx + 1}/{len(df)} with AI...")
+                        status_text.text(f"Analyzing work order {row_num + 1}/{len(df)} with AI...")
                         ai_result = self._validate_failure_with_ai(wo_data)
                         
                         if ai_result['is_true_failure']:
@@ -1168,10 +1168,10 @@ class BadActorAnalysis:
                         self._save_work_order(wo_data, ai_result)
                         processed_count += 1
                         
-                        progress_bar.progress((idx + 1) / len(df))
+                        progress_bar.progress((row_num + 1) / len(df))
                         
                     except Exception as e:
-                        st.warning(f"Error processing row {idx + 1}: {str(e)}")
+                        st.warning(f"Error processing row {row_num + 1}: {str(e)}")
                         continue
                 
                 status_text.empty()

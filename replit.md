@@ -28,7 +28,7 @@ The application follows a modular design with specialized analysis modules:
 - **Document Parser**: Multi-format document analysis (PDF, Word, Excel, Text) with AI-powered failure mode extraction
 - **Criticality Analysis**: Equipment ranking based on safety, environmental, production, and cost impact
 - **PM Optimization**: Preventive maintenance interval optimization using reliability data
-- **Bad Actor Analysis**: Identification of problematic equipment causing excessive costs and downtime
+- **Bad Actor Analysis**: Enhanced identification of problematic equipment with work order upload, AI-powered failure validation, financial impact ranking (top 10-50), damage/cause code matrix, and action assignment with categorization (Criticality/Strategy/RCA/Others)
 - **RCA Analysis**: Systematic root cause analysis with multiple methodologies
 
 ## Database Schema Design
@@ -37,6 +37,9 @@ The application follows a modular design with specialized analysis modules:
 - **Equipment-Failure Mode Junction**: Many-to-many relationship mapping equipment to applicable failure modes
 - **FMEA Records**: Generated analysis results with risk prioritization
 - **Maintenance Records**: Historical maintenance data for trend analysis
+- **Work Orders Table**: PM01 and corrective maintenance work orders with AI-validated failure classification
+- **Bad Actor Candidates Table**: Ranked equipment with accept/decline decisions and damage/cause code analysis
+- **Bad Actor Actions Table**: Assigned corrective actions with categorization and tracking
 
 ## File Processing
 - **Excel Integration**: Comprehensive Excel import/export capabilities for bulk data operations
