@@ -951,6 +951,13 @@ class ProjectReliabilitySupport:
     # Database methods
     def _save_project(self, project_data: Dict) -> str:
         """Save project to database"""
+        # Check if project code already exists
+        check_query = "SELECT id FROM reliability_projects WHERE project_code = %s"
+        existing = self.db.fetch_one(check_query, (project_data['project_code'],))
+        
+        if existing:
+            raise ValueError(f"Project code '{project_data['project_code']}' already exists. Please use a unique project code.")
+        
         project_id = f"PROJ_{datetime.now().strftime('%Y%m%d%H%M%S')}"
         
         query = """
