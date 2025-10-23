@@ -388,13 +388,21 @@ class ProjectReliabilitySupport:
     def _render_stage_upload(self, project_id: str, project: Dict):
         """Stage 1: Upload Documents"""
         st.subheader("📄 Stage 1: Upload Documents")
-        st.markdown("Upload your P&ID diagrams, OEM manuals, and technical documentation.")
+        
+        st.info("""
+        **📋 Document Requirements:**
+        - Upload **text-based PDFs** only (P&IDs, OEM manuals, datasheets)
+        - Accepted formats: PDF, Word (DOCX), Excel (XLSX), CSV
+        - ❌ **No scanned images or image-based PDFs** - Reliabot can only read text-based documents
+        - For best results, ensure your P&ID PDFs contain searchable text, not just images
+        """)
         
         uploaded_files = st.file_uploader(
-            "Select Documents (P&ID, OEM Manuals, Spare Parts Catalogs)",
-            type=['pdf', 'png', 'jpg', 'jpeg', 'docx', 'xlsx', 'csv'],
+            "Select Documents (Text-based PDFs, DOCX, XLSX, CSV)",
+            type=['pdf', 'docx', 'xlsx', 'csv'],
             accept_multiple_files=True,
-            key=f"uploader_{project_id}"
+            key=f"uploader_{project_id}",
+            help="Only text-based documents. No images or scanned PDFs."
         )
         
         if uploaded_files:
@@ -421,11 +429,17 @@ class ProjectReliabilitySupport:
                             doc_type = 'Technical Document'
                         
                         # Extract text
+                        extracted_text = ""
                         if file_extension == 'pdf':
                             parsed_result = DocumentParser.parse_file(file)
                             extracted_text = parsed_result.get('content', '') if parsed_result else ''
-                        else:
-                            extracted_text = ""
+                            
+                            # Check if PDF has readable text
+                            if not extracted_text or len(extracted_text.strip()) < 50:
+                                st.warning(f"⚠️ **{file.name}**: This PDF appears to be image-based or has very little text. Reliabot may not be able to extract information. Please use text-based PDFs.")
+                        elif file_extension in ['docx', 'xlsx', 'csv']:
+                            parsed_result = DocumentParser.parse_file(file)
+                            extracted_text = parsed_result.get('content', '') if parsed_result else ''
                         
                         all_documents_text.append({
                             'filename': file.name,
