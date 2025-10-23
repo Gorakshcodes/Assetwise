@@ -230,6 +230,56 @@ class SAPIntegration(Base):
     error_log = Column(Text)
     created_at = Column(DateTime, default=datetime.utcnow)
 
+class ReliabilityProject(Base):
+    __tablename__ = 'reliability_projects'
+    
+    id = Column(String(50), primary_key=True)
+    project_name = Column(String(200), nullable=False)
+    project_code = Column(String(50), unique=True, nullable=False)
+    plant_location = Column(String(200), nullable=False)
+    project_type = Column(String(100))
+    industry_sector = Column(String(100))
+    criticality_context = Column(Text)
+    auto_route_sap = Column(Boolean, default=False)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    
+    # Relationships
+    documents = relationship("ProjectDocument", back_populates="project")
+    deliverables = relationship("ProjectDeliverable", back_populates="project")
+
+class ProjectDocument(Base):
+    __tablename__ = 'project_documents'
+    
+    id = Column(Integer, primary_key=True)
+    project_id = Column(String(50), ForeignKey('reliability_projects.id'), nullable=False)
+    filename = Column(String(255), nullable=False)
+    document_type = Column(String(50))
+    file_size = Column(Integer)
+    uploaded_at = Column(DateTime, default=datetime.utcnow)
+    
+    # Relationships
+    project = relationship("ReliabilityProject", back_populates="documents")
+
+class ProjectDeliverable(Base):
+    __tablename__ = 'project_deliverables'
+    
+    id = Column(String(50), primary_key=True)
+    project_id = Column(String(50), ForeignKey('reliability_projects.id'), nullable=False)
+    deliverable_type = Column(String(100), nullable=False)
+    deliverable_data = Column(JSON, nullable=False)
+    status = Column(String(50), default='Pending Approval')
+    ai_confidence = Column(Float)
+    approval_feedback = Column(Text)
+    sap_status = Column(String(50))
+    sap_response = Column(JSON)
+    routed_at = Column(DateTime)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    
+    # Relationships
+    project = relationship("ReliabilityProject", back_populates="deliverables")
+
 def get_engine():
     """Get database engine using environment variables"""
     database_url = os.getenv('DATABASE_URL')

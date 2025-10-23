@@ -10,6 +10,7 @@ from modules.bad_actor_analysis import BadActorAnalysis
 from modules.rca_analysis import RCAAnalysis
 from modules.excel_handler import ExcelHandler
 from modules.sap_integration import SAPIntegration
+from modules.project_reliability_support import ProjectReliabilitySupport
 from utils.database import DatabaseManager
 from database.init_db import initialize_database
 
@@ -46,6 +47,7 @@ def main():
             "🏠 Dashboard",
             "🤖 AI Assistant",
             "🔧 Reliabot (Reliability Expert)",
+            "🏗️ Project Reliability Support",
             "⚠️ FMEA Generator",
             "🔧 RCM Generator",
             "🔍 Equipment Criticality",
@@ -123,6 +125,10 @@ def main():
             st.session_state.reliabot_messages = []
             st.session_state.reliabot_thread_id = None
             st.rerun()
+    
+    elif page == "🏗️ Project Reliability Support":
+        project_support = ProjectReliabilitySupport(db_manager, ai_assistant)
+        project_support.render()
     
     elif page == "🤖 AI Assistant":
         st.title("AI Assistant")
