@@ -72,6 +72,151 @@ class ProjectReliabilitySupport:
             st.error(error_msg)
             return json.dumps({"error": error_msg})
     
+    def _analyze_pid_with_reliabot(self, documents: List[Dict], project_data: Dict) -> Dict:
+        """
+        Advanced P&ID analysis using Reliabot's specialized scanning capabilities
+        Extracts equipment tags, process conditions, connections, and instrumentation
+        """
+        # Filter P&ID documents
+        pid_docs = [doc for doc in documents if 'P&ID' in doc.get('type', '') or 'pid' in doc.get('filename', '').lower()]
+        
+        if not pid_docs:
+            return {"equipment": [], "process_conditions": [], "connections": []}
+        
+        # Prepare P&ID context
+        pid_context = "\n\n".join([
+            f"P&ID Document: {doc['filename']}\n{doc['content'][:8000]}"
+            for doc in pid_docs
+        ])
+        
+        prompt = f"""
+        You are Reliabot, an expert AI assistant specialized in reading and analyzing P&ID (Piping and Instrumentation Diagrams).
+        
+        Your task: Perform comprehensive P&ID scanning and extract all critical equipment and process information.
+        
+        PROJECT CONTEXT:
+        - Project: {project_data['project_name']}
+        - Location: {project_data['plant_location']}
+        - Industry: {project_data['industry_sector']}
+        - Type: {project_data['project_type']}
+        
+        P&ID DOCUMENTS TO ANALYZE:
+        {pid_context}
+        
+        COMPREHENSIVE P&ID SCANNING INSTRUCTIONS:
+        
+        1. EQUIPMENT IDENTIFICATION:
+           - Extract ALL equipment tags (e.g., P-101, V-201, E-301, T-401, C-501)
+           - Identify equipment types from tags and descriptions:
+             * P- = Pumps
+             * V- = Vessels/Tanks
+             * E- = Heat Exchangers
+             * C- = Compressors
+             * T- = Towers/Columns
+             * R- = Reactors
+             * TK- = Storage Tanks
+             * F- = Filters
+           - Extract equipment descriptions and service names
+           - Identify equipment locations/areas from P&ID
+        
+        2. PROCESS CONDITIONS:
+           - Extract operating pressures (psig, barg, kPa)
+           - Extract operating temperatures (°F, °C)
+           - Extract flow rates (GPM, m³/h, lb/hr)
+           - Extract design conditions where shown
+           - Extract fluid/media types (water, steam, oil, gas, etc.)
+        
+        3. INSTRUMENTATION & CONTROL:
+           - Identify all instruments (FT, PT, TT, LT, etc.)
+           - Extract control valve tags (FCV, PCV, TCV, LCV)
+           - Identify safety devices (PSV, PRV, rupture disks)
+           - Note alarm and interlock systems
+        
+        4. PIPING & CONNECTIONS:
+           - Identify main process lines with sizes
+           - Note material specifications (if shown)
+           - Identify isolation valves and their types
+           - Map equipment interconnections
+        
+        5. UTILITIES & AUXILIARIES:
+           - Cooling water systems
+           - Steam systems  
+           - Instrument air
+           - Nitrogen/inert gas
+           - Drain and vent connections
+        
+        Return comprehensive JSON with this structure:
+        {{
+            "equipment": [
+                {{
+                    "tag": "P-101",
+                    "type": "PUMP",
+                    "description": "Feed Pump",
+                    "service": "Crude Feed Service",
+                    "area": "Feed Section",
+                    "capacity": "500 GPM",
+                    "design_pressure": "300 psig",
+                    "design_temperature": "400°F",
+                    "operating_pressure": "250 psig",
+                    "operating_temperature": "350°F",
+                    "fluid": "Crude Oil",
+                    "driver": "Motor",
+                    "power": "100 HP",
+                    "instrumentation": ["PT-101", "FT-102", "TE-103"],
+                    "connected_to": ["V-101", "E-201"],
+                    "critical_indicators": ["High pressure", "Process critical"]
+                }}
+            ],
+            "process_conditions": [
+                {{
+                    "stream": "Crude Feed Line",
+                    "line_size": "8 inch",
+                    "pressure": "250 psig",
+                    "temperature": "350°F",
+                    "flow_rate": "500 GPM",
+                    "fluid": "Crude Oil",
+                    "material": "CS A106 Gr B"
+                }}
+            ],
+            "instrumentation": [
+                {{
+                    "tag": "PT-101",
+                    "type": "Pressure Transmitter",
+                    "location": "Pump discharge",
+                    "range": "0-500 psig",
+                    "alarm_setpoint": "High: 280 psig"
+                }}
+            ],
+            "safety_devices": [
+                {{
+                    "tag": "PSV-101",
+                    "type": "Pressure Safety Valve",
+                    "protected_equipment": "P-101",
+                    "set_pressure": "315 psig",
+                    "relief_capacity": "100 GPM"
+                }}
+            ],
+            "process_summary": "Brief overview of the process flow shown in P&IDs"
+        }}
+        
+        IMPORTANT: Extract ALL visible information from the P&ID documents. If information is not clearly visible, mark as "Not shown on P&ID".
+        """
+        
+        try:
+            st.info("🔍 Reliabot is performing advanced P&ID scanning...")
+            ai_response = self._call_ai(prompt)
+            pid_analysis = self._extract_json_from_response(ai_response)
+            
+            if pid_analysis:
+                st.success(f"✅ Reliabot extracted {len(pid_analysis.get('equipment', []))} equipment items from P&IDs")
+                return pid_analysis
+            else:
+                return {"equipment": [], "process_conditions": [], "connections": []}
+                
+        except Exception as e:
+            st.error(f"P&ID analysis error: {str(e)}")
+            return {"equipment": [], "process_conditions": [], "connections": []}
+    
     def render(self):
         """Render the Project Reliability Support interface"""
         st.title("🏗️ Project Reliability Support")
@@ -290,19 +435,30 @@ class ProjectReliabilitySupport:
         project_data: Dict,
         documents: List[Dict]
     ):
-        """Generate SAP-compliant asset master data using AI"""
+        """Generate SAP-compliant asset master data using AI with P&ID scanning"""
         
-        # Prepare document context
-        doc_context = "\n\n".join([
-            f"Document: {doc['filename']} ({doc['type']})\n{doc['content'][:5000]}"
-            for doc in documents
-        ])
+        # Step 1: Advanced P&ID scanning with Reliabot
+        st.info("🤖 Reliabot: Scanning P&ID diagrams for equipment tags and specifications...")
+        pid_analysis = self._analyze_pid_with_reliabot(documents, project_data)
+        
+        # Step 2: Extract additional info from OEM manuals
+        oem_docs = [doc for doc in documents if 'OEM' in doc.get('type', '') or 'manual' in doc.get('filename', '').lower()]
+        oem_context = "\n\n".join([
+            f"OEM Document: {doc['filename']}\n{doc['content'][:5000]}"
+            for doc in oem_docs
+        ]) if oem_docs else "No OEM manuals provided"
+        
+        # Step 3: Generate SAP-compliant asset master data using P&ID analysis
+        equipment_from_pid = pid_analysis.get('equipment', [])
+        
+        if equipment_from_pid:
+            st.info(f"📋 Processing {len(equipment_from_pid)} equipment items from P&ID analysis...")
         
         prompt = f"""
         You are an expert in SAP Asset Management and asset master data creation.
         
-        Analyze the provided project documents and generate comprehensive asset master data 
-        following SAP asset base definitions (Asset Class, Technical Object, Equipment Master).
+        Using Reliabot's P&ID scanning results and OEM documentation, generate SAP-compliant 
+        asset master data following SAP asset base definitions.
         
         PROJECT INFORMATION:
         - Project: {project_data['project_name']}
@@ -310,30 +466,48 @@ class ProjectReliabilitySupport:
         - Type: {project_data['project_type']}
         - Industry: {project_data['industry_sector']}
         
-        DOCUMENTS:
-        {doc_context}
+        P&ID ANALYSIS RESULTS FROM RELIABOT:
+        {json.dumps(equipment_from_pid, indent=2) if equipment_from_pid else "No equipment extracted from P&IDs"}
         
-        Generate a list of assets with the following SAP-compliant attributes:
-        1. Equipment Number (functional location structure)
-        2. Equipment Description
-        3. Asset Class (e.g., PUMP, COMPRESSOR, HEAT-EXCHANGER, VESSEL, TANK)
-        4. Technical Object Type
-        5. Manufacturer
-        6. Model Number
-        7. Serial Number (if available)
-        8. Installation Date
-        9. Functional Location (hierarchical)
-        10. Main Work Center
-        11. Planning Plant
-        12. Technical Specifications (capacity, pressure, temperature, power, etc.)
-        13. Construction Type
-        14. Material
-        15. Weight
+        PROCESS CONDITIONS FROM P&IDs:
+        {json.dumps(pid_analysis.get('process_conditions', []), indent=2)}
         
-        If information is not available in documents, mark as "TO BE DETERMINED" and explain what 
-        additional information is needed.
+        INSTRUMENTATION DATA:
+        {json.dumps(pid_analysis.get('instrumentation', []), indent=2)}
         
-        Return a JSON array of assets with all attributes.
+        SAFETY DEVICES:
+        {json.dumps(pid_analysis.get('safety_devices', []), indent=2)}
+        
+        OEM MANUAL INFORMATION:
+        {oem_context}
+        
+        TASK: Create comprehensive SAP asset master records with these 15 fields:
+        
+        1. Equipment Number - Use tag from P&ID (e.g., P-101, V-201)
+        2. Equipment Description - Combine service and type from P&ID
+        3. Asset Class - Map to SAP class: PUMP, COMPRESSOR, HEAT-EXCHANGER, VESSEL, TANK, TOWER, REACTOR, FILTER
+        4. Technical Object Type - Equipment or Installation
+        5. Manufacturer - From OEM manual if available, else "TO BE DETERMINED"
+        6. Model Number - From OEM manual if available, else "TO BE DETERMINED"
+        7. Serial Number - "TO BE DETERMINED" (populated during installation)
+        8. Installation Date - "TO BE DETERMINED" (populated during construction)
+        9. Functional Location - Format: {project_data['plant_location']}/AREA/SYSTEM/EQUIPMENT
+        10. Main Work Center - Based on equipment type and area
+        11. Planning Plant - {project_data['plant_location']}
+        12. Technical Specifications - From P&ID: capacity, pressure, temperature, power, fluid type
+        13. Construction Type - Describe physical design (centrifugal, reciprocating, shell&tube, etc.)
+        14. Material - Material of construction from specs or "TO BE DETERMINED"
+        15. Weight - From OEM specs or "TO BE DETERMINED"
+        
+        ADDITIONAL CONTEXT:
+        - Include P&ID tag in Equipment Number field
+        - Use process conditions from P&ID for technical specifications
+        - Note connected instrumentation for reference
+        - Flag equipment with safety devices as high criticality
+        - Cross-reference OEM data when tag numbers match
+        
+        Return JSON array of complete asset records. Each asset must include all 15 SAP fields.
+        For missing data, use "TO BE DETERMINED" and note what information is needed.
         """
         
         try:
@@ -344,15 +518,24 @@ class ProjectReliabilitySupport:
             assets_data = self._extract_json_from_response(ai_response)
             
             if assets_data:
+                st.success(f"✅ Generated {len(assets_data)} SAP asset master records")
+                
                 # Save each asset as a deliverable pending approval
                 for asset in assets_data:
+                    # Enhance with P&ID analysis data
+                    if pid_analysis:
+                        asset['pid_analysis_available'] = True
+                        asset['pid_process_summary'] = pid_analysis.get('process_summary', '')
+                    
                     self._save_deliverable(
                         project_id=project_id,
                         deliverable_type='Asset Master Data',
                         deliverable_data=asset,
                         status='Pending Approval',
-                        ai_confidence=0.85
+                        ai_confidence=0.88  # Higher confidence with P&ID scanning
                     )
+            else:
+                st.warning("⚠️ No assets extracted. Check P&ID document quality.")
             
         except Exception as e:
             st.error(f"Error generating asset master data: {str(e)}")
