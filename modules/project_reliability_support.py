@@ -1016,7 +1016,7 @@ class ProjectReliabilitySupport:
     def _get_all_projects(self) -> List[Dict]:
         """Get all projects"""
         query = "SELECT * FROM reliability_projects ORDER BY created_at DESC"
-        return self.db.fetch_all(query)
+        return self.db.fetch_data(query)
     
     def _get_project_by_id(self, project_id: str) -> Optional[Dict]:
         """Get project by ID"""
@@ -1036,14 +1036,14 @@ class ProjectReliabilitySupport:
             WHERE project_id = %s AND deliverable_type = %s 
             ORDER BY created_at DESC
             """
-            results = self.db.fetch_all(query, (project_id, deliverable_type))
+            results = self.db.fetch_data(query, (project_id, deliverable_type))
         else:
             query = """
             SELECT * FROM project_deliverables 
             WHERE project_id = %s 
             ORDER BY created_at DESC
             """
-            results = self.db.fetch_all(query, (project_id,))
+            results = self.db.fetch_data(query, (project_id,))
         
         # Parse JSON data
         for result in results:
@@ -1059,7 +1059,7 @@ class ProjectReliabilitySupport:
         WHERE status = 'Pending Approval' 
         ORDER BY created_at ASC
         """
-        results = self.db.fetch_all(query)
+        results = self.db.fetch_data(query)
         
         # Parse JSON data
         for result in results:
@@ -1077,7 +1077,7 @@ class ProjectReliabilitySupport:
         WHERE pd.status = 'Routed to SAP'
         ORDER BY pd.updated_at DESC
         """
-        results = self.db.fetch_all(query)
+        results = self.db.fetch_data(query)
         
         # Parse JSON data
         for result in results:
