@@ -37,6 +37,42 @@ class BadActorAnalysis:
         """Render new bad actor analysis interface"""
         st.subheader("New Bad Actor Analysis")
         
+        # Work Order Upload Section
+        with st.expander("📤 Upload Work Order Data (PM01/Corrective)", expanded=True):
+            st.markdown("""
+            Upload your work order data to analyze equipment failures and identify bad actors.
+            Supported formats: PM01 work orders, corrective maintenance work orders (Excel format)
+            """)
+            
+            col1, col2 = st.columns([2, 1])
+            
+            with col1:
+                uploaded_file = st.file_uploader(
+                    "Upload Work Order Data",
+                    type=['xlsx', 'xls', 'csv'],
+                    help="Upload Excel file containing work order history"
+                )
+            
+            with col2:
+                st.markdown("**Expected Columns:**")
+                st.markdown("""
+                - Work Order Number
+                - Equipment Tag
+                - Order Description
+                - Damage Code (optional)
+                - Cause Code (optional)
+                - Cost
+                - Downtime Hours
+                - Failure/Completion Date
+                """)
+            
+            if uploaded_file is not None:
+                if st.button("🔍 Process Work Orders with AI", type="primary"):
+                    with st.spinner("Processing work orders and validating failures with AI..."):
+                        self._process_work_orders(uploaded_file)
+        
+        st.markdown("---")
+        
         # Analysis parameters
         col1, col2 = st.columns(2)
         
@@ -1062,3 +1098,543 @@ class BadActorAnalysis:
             
         except Exception as e:
             st.error(f"Error saving action plan: {str(e)}")
+    
+    def _process_work_orders(self, uploaded_file):
+        """Process uploaded work order data"""
+        try:
+            # Read the uploaded file
+            if uploaded_file.name.endswith('.csv'):
+                df = pd.read_csv(uploaded_file)
+            else:
+                df = pd.read_excel(uploaded_file)
+            
+            st.info(f"📊 Loaded {len(df)} work orders from file")
+            
+            # Display preview
+            with st.expander("Preview Work Order Data"):
+                st.dataframe(df.head(10))
+            
+            # Map columns
+            st.markdown("### Map Columns")
+            st.markdown("Please map your data columns to the required fields:")
+            
+            col1, col2, col3 = st.columns(3)
+            
+            with col1:
+                wo_number_col = st.selectbox("Work Order Number", options=df.columns.tolist())
+                equipment_tag_col = st.selectbox("Equipment Tag", options=df.columns.tolist())
+                description_col = st.selectbox("Order Description", options=df.columns.tolist())
+            
+            with col2:
+                cost_col = st.selectbox("Cost (optional)", options=['None'] + df.columns.tolist())
+                downtime_col = st.selectbox("Downtime Hours (optional)", options=['None'] + df.columns.tolist())
+                date_col = st.selectbox("Failure/Completion Date (optional)", options=['None'] + df.columns.tolist())
+            
+            with col3:
+                damage_code_col = st.selectbox("Damage Code (optional)", options=['None'] + df.columns.tolist())
+                cause_code_col = st.selectbox("Cause Code (optional)", options=['None'] + df.columns.tolist())
+            
+            if st.button("✅ Confirm Mapping & Analyze with AI"):
+                batch_id = f"WO_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
+                
+                progress_bar = st.progress(0)
+                status_text = st.empty()
+                
+                processed_count = 0
+                true_failures = 0
+                
+                for idx, row in df.iterrows():
+                    try:
+                        # Extract work order data
+                        wo_data = {
+                            'work_order_number': str(row[wo_number_col]),
+                            'equipment_tag': str(row[equipment_tag_col]),
+                            'order_description': str(row[description_col]),
+                            'cost': float(row[cost_col]) if cost_col != 'None' and pd.notna(row.get(cost_col)) else 0,
+                            'downtime_hours': float(row[downtime_col]) if downtime_col != 'None' and pd.notna(row.get(downtime_col)) else 0,
+                            'damage_code': str(row[damage_code_col]) if damage_code_col != 'None' and pd.notna(row.get(damage_code_col)) else None,
+                            'cause_code': str(row[cause_code_col]) if cause_code_col != 'None' and pd.notna(row.get(cause_code_col)) else None,
+                            'batch_id': batch_id
+                        }
+                        
+                        # AI validation for true failure
+                        status_text.text(f"Analyzing work order {idx + 1}/{len(df)} with AI...")
+                        ai_result = self._validate_failure_with_ai(wo_data)
+                        
+                        if ai_result['is_true_failure']:
+                            true_failures += 1
+                        
+                        # Save to database
+                        self._save_work_order(wo_data, ai_result)
+                        processed_count += 1
+                        
+                        progress_bar.progress((idx + 1) / len(df))
+                        
+                    except Exception as e:
+                        st.warning(f"Error processing row {idx + 1}: {str(e)}")
+                        continue
+                
+                status_text.empty()
+                progress_bar.empty()
+                
+                st.success(f"""
+                ✅ **Processing Complete!**
+                - Total Work Orders Processed: {processed_count}
+                - True Failures Identified by AI: {true_failures}
+                - Other Activities (PM, inspections, etc.): {processed_count - true_failures}
+                """)
+                
+                # Save batch info to session state
+                st.session_state['work_order_batch_id'] = batch_id
+                st.session_state['work_order_processed'] = True
+                
+                # Perform analysis
+                if st.button("🎯 Perform Bad Actor Analysis"):
+                    self._perform_work_order_analysis(batch_id)
+        
+        except Exception as e:
+            st.error(f"Error processing work orders: {str(e)}")
+    
+    def _validate_failure_with_ai(self, wo_data: Dict) -> Dict:
+        """Use AI to validate if work order represents a true failure"""
+        try:
+            prompt = f"""
+            Analyze this work order and determine if it represents a TRUE FAILURE or other maintenance activity.
+            
+            WORK ORDER DETAILS:
+            - Work Order Number: {wo_data['work_order_number']}
+            - Equipment Tag: {wo_data['equipment_tag']}
+            - Description: {wo_data['order_description']}
+            - Damage Code: {wo_data.get('damage_code', 'Not specified')}
+            - Cause Code: {wo_data.get('cause_code', 'Not specified')}
+            
+            TRUE FAILURES are unplanned events where equipment failed to perform its intended function:
+            - Equipment breakdown
+            - Component failure requiring replacement
+            - Loss of function/performance
+            - Emergency repairs
+            - Forced shutdowns
+            
+            NOT TRUE FAILURES (other activities):
+            - Scheduled preventive maintenance (PM01, PM02, etc.)
+            - Routine inspections
+            - Planned overhauls
+            - Calibration activities
+            - Modifications/upgrades
+            - Testing activities
+            
+            Respond in JSON format:
+            {{
+                "is_true_failure": true/false,
+                "confidence_score": 0.0-1.0,
+                "reasoning": "brief explanation",
+                "failure_category": "equipment breakdown / planned maintenance / inspection / etc",
+                "severity_assessment": "Critical / High / Medium / Low / N/A"
+            }}
+            """
+            
+            response = self.ai_assistant.client.chat.completions.create(
+                model=self.ai_assistant.model,
+                messages=[{"role": "user", "content": prompt}],
+                response_format={"type": "json_object"}
+            )
+            
+            return json.loads(response.choices[0].message.content)
+            
+        except Exception as e:
+            # Default to non-failure if AI fails
+            return {
+                "is_true_failure": False,
+                "confidence_score": 0.0,
+                "reasoning": f"AI validation failed: {str(e)}",
+                "failure_category": "Unknown",
+                "severity_assessment": "N/A"
+            }
+    
+    def _save_work_order(self, wo_data: Dict, ai_result: Dict):
+        """Save work order to database"""
+        try:
+            # Check if equipment exists, if not find or create
+            equipment_id = self._get_or_create_equipment(wo_data['equipment_tag'])
+            
+            # Calculate total financial impact
+            total_impact = wo_data['cost'] + (wo_data['downtime_hours'] * 1000)  # Assume $1000/hr downtime cost
+            
+            query = """
+            INSERT INTO work_orders 
+            (work_order_number, equipment_tag, equipment_id, order_description, 
+             damage_code, cause_code, cost, downtime_hours, total_financial_impact,
+             is_true_failure, ai_failure_assessment, ai_confidence_score, upload_batch_id)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            ON CONFLICT (work_order_number) DO UPDATE SET
+                equipment_tag = EXCLUDED.equipment_tag,
+                equipment_id = EXCLUDED.equipment_id,
+                order_description = EXCLUDED.order_description,
+                is_true_failure = EXCLUDED.is_true_failure,
+                ai_failure_assessment = EXCLUDED.ai_failure_assessment,
+                ai_confidence_score = EXCLUDED.ai_confidence_score
+            """
+            
+            self.db_manager.execute_query(query, (
+                wo_data['work_order_number'],
+                wo_data['equipment_tag'],
+                equipment_id,
+                wo_data['order_description'],
+                wo_data.get('damage_code'),
+                wo_data.get('cause_code'),
+                wo_data['cost'],
+                wo_data['downtime_hours'],
+                total_impact,
+                ai_result['is_true_failure'],
+                ai_result.get('reasoning'),
+                ai_result.get('confidence_score', 0),
+                wo_data['batch_id']
+            ))
+            
+        except Exception as e:
+            raise Exception(f"Error saving work order: {str(e)}")
+    
+    def _get_or_create_equipment(self, equipment_tag: str) -> int:
+        """Get equipment ID or create new equipment record"""
+        try:
+            # Try to find equipment
+            result = self.db_manager.fetch_data(
+                "SELECT id FROM equipment WHERE tag_number = %s",
+                (equipment_tag,)
+            )
+            
+            if result:
+                return result[0]['id']
+            
+            # Create new equipment record
+            insert_query = """
+            INSERT INTO equipment (tag_number, equipment_type, status)
+            VALUES (%s, %s, %s)
+            RETURNING id
+            """
+            
+            result = self.db_manager.fetch_data(
+                insert_query,
+                (equipment_tag, 'Unknown', 'Active')
+            )
+            
+            return result[0]['id']
+            
+        except Exception as e:
+            raise Exception(f"Error getting/creating equipment: {str(e)}")
+    
+    def _perform_work_order_analysis(self, batch_id: str):
+        """Perform bad actor analysis based on work orders"""
+        try:
+            st.markdown("### 🎯 Bad Actor Analysis Results")
+            
+            # Get work order data grouped by equipment
+            query = """
+            SELECT 
+                wo.equipment_id,
+                wo.equipment_tag,
+                e.equipment_type,
+                e.location,
+                COUNT(*) FILTER (WHERE wo.is_true_failure = true) as failure_count,
+                SUM(wo.total_financial_impact) FILTER (WHERE wo.is_true_failure = true) as total_financial_impact,
+                SUM(wo.cost) FILTER (WHERE wo.is_true_failure = true) as total_cost,
+                SUM(wo.downtime_hours) FILTER (WHERE wo.is_true_failure = true) as total_downtime,
+                JSON_AGG(DISTINCT wo.damage_code) FILTER (WHERE wo.damage_code IS NOT NULL) as damage_codes,
+                JSON_AGG(DISTINCT wo.cause_code) FILTER (WHERE wo.cause_code IS NOT NULL) as cause_codes
+            FROM work_orders wo
+            LEFT JOIN equipment e ON wo.equipment_id = e.id
+            WHERE wo.upload_batch_id = %s AND wo.is_true_failure = true
+            GROUP BY wo.equipment_id, wo.equipment_tag, e.equipment_type, e.location
+            HAVING COUNT(*) FILTER (WHERE wo.is_true_failure = true) > 0
+            ORDER BY total_financial_impact DESC
+            """
+            
+            results = self.db_manager.fetch_data(query, (batch_id,))
+            
+            if not results:
+                st.warning("No true failures identified in the work order data.")
+                return
+            
+            st.info(f"Found {len(results)} equipment with true failures")
+            
+            # Store in session state for ranking
+            st.session_state['bad_actor_candidates'] = results
+            
+            # Display ranking UI
+            self._display_bad_actor_ranking(results)
+            
+        except Exception as e:
+            st.error(f"Error performing analysis: {str(e)}")
+    
+    def _display_bad_actor_ranking(self, results: List[Dict]):
+        """Display ranked bad actors with accept/decline workflow"""
+        try:
+            st.markdown("---")
+            st.markdown("### 🏆 Equipment Ranking by Financial Impact")
+            
+            # Top N selector
+            col1, col2, col3 = st.columns([2, 1, 1])
+            with col1:
+                top_n = st.slider("Number of Bad Actors to Review", 10, 50, 10, 5)
+            
+            with col2:
+                # Filter by equipment class
+                equipment_classes = list(set([r.get('equipment_type', 'Unknown') for r in results if r.get('equipment_type')]))
+                selected_class = st.selectbox("Filter by Class", ['All'] + equipment_classes)
+            
+            with col3:
+                # Filter by area/location
+                locations = list(set([r.get('location', 'Unknown') for r in results if r.get('location')]))
+                selected_location = st.selectbox("Filter by Area", ['All'] + locations)
+            
+            # Apply filters
+            filtered_results = results
+            if selected_class != 'All':
+                filtered_results = [r for r in filtered_results if r.get('equipment_type') == selected_class]
+            if selected_location != 'All':
+                filtered_results = [r for r in filtered_results if r.get('location') == selected_location]
+            
+            # Limit to top N
+            top_bad_actors = filtered_results[:top_n]
+            
+            st.info(f"Displaying Top {len(top_bad_actors)} Bad Actors (filtered from {len(filtered_results)} total)")
+            
+            # Initialize session state for decisions
+            if 'bad_actor_decisions' not in st.session_state:
+                st.session_state.bad_actor_decisions = {}
+            
+            # Display each bad actor
+            for idx, bad_actor in enumerate(top_bad_actors):
+                equipment_tag = bad_actor['equipment_tag']
+                ranking = idx + 1
+                
+                with st.expander(f"#{ranking} - {equipment_tag} | Impact: ${bad_actor.get('total_financial_impact', 0):,.0f}", expanded=(idx < 3)):
+                    col1, col2, col3 = st.columns([2, 2, 1])
+                    
+                    with col1:
+                        st.markdown("**Equipment Details:**")
+                        st.write(f"🏷️ **Tag:** {equipment_tag}")
+                        st.write(f"🔧 **Type:** {bad_actor.get('equipment_type', 'Unknown')}")
+                        st.write(f"📍 **Location:** {bad_actor.get('location', 'Unknown')}")
+                    
+                    with col2:
+                        st.markdown("**Failure Impact:**")
+                        st.metric("True Failures", bad_actor.get('failure_count', 0))
+                        st.metric("Financial Impact", f"${bad_actor.get('total_financial_impact', 0):,.0f}")
+                        st.metric("Total Downtime", f"{bad_actor.get('total_downtime', 0):.1f} hrs")
+                    
+                    with col3:
+                        st.markdown("**Decision:**")
+                        decision_key = f"decision_{equipment_tag}"
+                        decision = st.radio(
+                            "Accept as Bad Actor?",
+                            ["Accept", "Decline", "Pending"],
+                            index=2,
+                            key=decision_key,
+                            label_visibility="collapsed"
+                        )
+                        
+                        st.session_state.bad_actor_decisions[equipment_tag] = decision
+                    
+                    # Damage & Cause Code Matrix
+                    if decision == "Accept":
+                        st.markdown("---")
+                        st.markdown("#### 🔍 Damage & Cause Code Analysis")
+                        
+                        damage_codes = bad_actor.get('damage_codes', [])
+                        cause_codes = bad_actor.get('cause_codes', [])
+                        
+                        col1, col2 = st.columns(2)
+                        with col1:
+                            if damage_codes and damage_codes != [None]:
+                                st.markdown("**Damage Codes:**")
+                                damage_counts = {}
+                                for code in damage_codes:
+                                    if code:
+                                        damage_counts[code] = damage_counts.get(code, 0) + 1
+                                for code, count in sorted(damage_counts.items(), key=lambda x: x[1], reverse=True):
+                                    st.write(f"• {code}: {count} occurrences")
+                            else:
+                                st.info("No damage codes recorded")
+                        
+                        with col2:
+                            if cause_codes and cause_codes != [None]:
+                                st.markdown("**Cause Codes:**")
+                                cause_counts = {}
+                                for code in cause_codes:
+                                    if code:
+                                        cause_counts[code] = cause_counts.get(code, 0) + 1
+                                for code, count in sorted(cause_counts.items(), key=lambda x: x[1], reverse=True):
+                                    st.write(f"• {code}: {count} occurrences")
+                            else:
+                                st.info("No cause codes recorded")
+                        
+                        # Action Assignment
+                        st.markdown("---")
+                        st.markdown("#### 📋 Assign Actions")
+                        
+                        action_col1, action_col2 = st.columns(2)
+                        
+                        with action_col1:
+                            action_description = st.text_area(
+                                "Action Description",
+                                placeholder="Describe the corrective action required...",
+                                key=f"action_desc_{equipment_tag}"
+                            )
+                            
+                            action_category = st.selectbox(
+                                "Action Category",
+                                ["Criticality", "Strategy", "RCA", "Others"],
+                                key=f"action_cat_{equipment_tag}"
+                            )
+                        
+                        with action_col2:
+                            action_priority = st.selectbox(
+                                "Priority",
+                                ["Critical", "High", "Medium", "Low"],
+                                key=f"action_pri_{equipment_tag}"
+                            )
+                            
+                            assigned_to = st.text_input(
+                                "Assigned To",
+                                placeholder="Team or person responsible",
+                                key=f"action_assigned_{equipment_tag}"
+                            )
+                            
+                            target_date = st.date_input(
+                                "Target Completion",
+                                value=datetime.now().date() + timedelta(days=30),
+                                key=f"action_date_{equipment_tag}"
+                            )
+                        
+                        if st.button(f"💾 Save Action", key=f"save_action_{equipment_tag}"):
+                            self._save_bad_actor_action(
+                                bad_actor['equipment_id'],
+                                action_description,
+                                action_category,
+                                action_priority,
+                                assigned_to,
+                                target_date
+                            )
+            
+            # Finalize button
+            st.markdown("---")
+            col1, col2, col3 = st.columns([1, 2, 1])
+            with col2:
+                if st.button("✅ Finalize Bad Actor Analysis", type="primary", use_container_width=True):
+                    self._finalize_bad_actor_analysis(top_bad_actors)
+        
+        except Exception as e:
+            st.error(f"Error displaying bad actor ranking: {str(e)}")
+    
+    def _save_bad_actor_action(self, equipment_id: int, description: str, category: str, 
+                               priority: str, assigned_to: str, target_date):
+        """Save action assignment for bad actor"""
+        try:
+            query = """
+            INSERT INTO bad_actor_actions 
+            (equipment_id, action_description, action_category, action_priority, 
+             assigned_to, target_completion_date, status, created_by)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+            """
+            
+            self.db_manager.execute_query(query, (
+                equipment_id,
+                description,
+                category,
+                priority,
+                assigned_to,
+                target_date,
+                'Open',
+                'System User'
+            ))
+            
+            st.success(f"✅ Action saved successfully for equipment ID {equipment_id}")
+            
+        except Exception as e:
+            st.error(f"Error saving action: {str(e)}")
+    
+    def _finalize_bad_actor_analysis(self, bad_actors: List[Dict]):
+        """Finalize bad actor analysis and save to candidates table"""
+        try:
+            # First create an analysis record
+            analysis_query = """
+            INSERT INTO bad_actor_analyses 
+            (analysis_date, time_period_start, time_period_end, criteria_used,
+             identified_bad_actors, total_cost_impact, total_downtime_impact,
+             recommendations, analyst)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+            RETURNING id
+            """
+            
+            total_cost = sum([ba.get('total_financial_impact', 0) for ba in bad_actors])
+            total_downtime = sum([ba.get('total_downtime', 0) for ba in bad_actors])
+            
+            analysis_result = self.db_manager.fetch_data(analysis_query, (
+                datetime.now(),
+                datetime.now() - timedelta(days=365),
+                datetime.now(),
+                json.dumps({'method': 'Work Order Analysis', 'ai_validated': True}),
+                json.dumps({str(ba['equipment_id']): ba for ba in bad_actors}),
+                total_cost,
+                total_downtime,
+                "Work order-based bad actor analysis with AI validation",
+                "System"
+            ))
+            
+            analysis_id = analysis_result[0]['id']
+            
+            # Save accepted bad actors as candidates
+            accepted_count = 0
+            for idx, bad_actor in enumerate(bad_actors):
+                equipment_tag = bad_actor['equipment_tag']
+                decision = st.session_state.bad_actor_decisions.get(equipment_tag, 'Pending')
+                
+                if decision == 'Accept':
+                    candidate_query = """
+                    INSERT INTO bad_actor_candidates 
+                    (analysis_id, equipment_id, equipment_tag, equipment_type, location,
+                     total_failure_events, total_financial_impact, total_cost, total_downtime_hours,
+                     bad_actor_score, ranking_position, status, user_decision, decision_date,
+                     damage_codes, cause_codes)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    """
+                    
+                    self.db_manager.execute_query(candidate_query, (
+                        analysis_id,
+                        bad_actor['equipment_id'],
+                        equipment_tag,
+                        bad_actor.get('equipment_type', 'Unknown'),
+                        bad_actor.get('location', 'Unknown'),
+                        bad_actor.get('failure_count', 0),
+                        bad_actor.get('total_financial_impact', 0),
+                        bad_actor.get('total_cost', 0),
+                        bad_actor.get('total_downtime', 0),
+                        100 - (idx * 2),  # Simple scoring: top ranked = 100, decreasing
+                        idx + 1,
+                        'Finalized',
+                        decision,
+                        datetime.now(),
+                        json.dumps(bad_actor.get('damage_codes', [])),
+                        json.dumps(bad_actor.get('cause_codes', []))
+                    ))
+                    
+                    accepted_count += 1
+            
+            st.success(f"""
+            ✅ **Bad Actor Analysis Finalized!**
+            
+            - Total Bad Actors Reviewed: {len(bad_actors)}
+            - Accepted Bad Actors: {accepted_count}
+            - Total Financial Impact: ${total_cost:,.0f}
+            - Total Downtime: {total_downtime:.1f} hours
+            - Analysis ID: {analysis_id}
+            
+            You can now view the finalized analysis in the "View Results" tab.
+            """)
+            
+            # Clear session state
+            st.session_state.bad_actor_decisions = {}
+            
+        except Exception as e:
+            st.error(f"Error finalizing analysis: {str(e)}")
