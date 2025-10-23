@@ -23,6 +23,7 @@ Preferred communication style: Simple, everyday language.
 ## Module Structure
 The application follows a modular design with specialized analysis modules:
 - **AI Assistant**: Natural language processing for user queries and intelligent recommendations
+- **Project Reliability Support**: End-to-end project asset management from P&ID uploads to SAP integration, including AI-generated asset master data (SAP-compliant), criticality analysis, maintenance strategies (FMEA/generic), spare parts recommendations, and material master with BOM extraction from OEM manuals. Features approval workflow at each deliverable and SAP routing integration
 - **FMEA Generator**: Automated and manual FMEA creation with AI assistance and document upload capability
 - **RCM Generator**: Reliability-Centered Maintenance analysis with AI assistance and failure history document analysis
 - **Document Parser**: Multi-format document analysis (PDF, Word, Excel, Text) with AI-powered failure mode extraction
@@ -40,6 +41,9 @@ The application follows a modular design with specialized analysis modules:
 - **Work Orders Table**: PM01 and corrective maintenance work orders with AI-validated failure classification
 - **Bad Actor Candidates Table**: Ranked equipment with accept/decline decisions and damage/cause code analysis
 - **Bad Actor Actions Table**: Assigned corrective actions with categorization and tracking
+- **Reliability Projects Table**: Project master data for end-to-end asset management workflows
+- **Project Documents Table**: Uploaded P&ID, O&M manuals, and OEM documentation references
+- **Project Deliverables Table**: AI-generated deliverables (asset master data, criticality analysis, strategies, spares, BOM) with approval workflow and SAP routing status
 
 ## File Processing
 - **Excel Integration**: Comprehensive Excel import/export capabilities for bulk data operations

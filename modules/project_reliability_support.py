@@ -18,7 +18,7 @@ from typing import Dict, List, Optional, Any
 import json
 import io
 import os
-import openai
+from openai import OpenAI
 from utils.database import DatabaseManager
 from modules.ai_assistant import AIAssistant
 from modules.document_parser import DocumentParser
@@ -34,10 +34,14 @@ class ProjectReliabilitySupport:
         # SAP integration configuration
         self.sap_enabled = self._check_sap_config()
         
-        # Initialize OpenAI
+        # Initialize OpenAI client
         self.openai_api_key = os.getenv('OPENAI_API_KEY')
+        self.openai_client = None
         if self.openai_api_key:
-            openai.api_key = self.openai_api_key
+            try:
+                self.openai_client = OpenAI(api_key=self.openai_api_key)
+            except Exception as e:
+                st.warning(f"OpenAI client initialization failed: {str(e)}")
     
     def _check_sap_config(self) -> bool:
         """Check if SAP integration is configured"""
@@ -46,10 +50,12 @@ class ProjectReliabilitySupport:
     def _call_ai(self, prompt: str) -> str:
         """Call OpenAI API with a prompt"""
         try:
-            if not self.openai_api_key:
-                return json.dumps({"error": "OpenAI API key not configured"})
+            if not self.openai_client:
+                error_msg = "OpenAI client not initialized. Please configure OPENAI_API_KEY."
+                st.error(error_msg)
+                return json.dumps({"error": error_msg})
             
-            response = openai.chat.completions.create(
+            response = self.openai_client.chat.completions.create(
                 model="gpt-4",
                 messages=[
                     {"role": "system", "content": "You are an expert in asset reliability management, SAP systems, and maintenance engineering. Provide detailed, accurate responses in JSON format when requested."},
@@ -62,7 +68,9 @@ class ProjectReliabilitySupport:
             return response.choices[0].message.content
             
         except Exception as e:
-            return json.dumps({"error": str(e)})
+            error_msg = f"AI call failed: {str(e)}"
+            st.error(error_msg)
+            return json.dumps({"error": error_msg})
     
     def render(self):
         """Render the Project Reliability Support interface"""
@@ -426,7 +434,7 @@ class ProjectReliabilitySupport:
         """
         
         try:
-            ai_response = self.ai._call_openai_api(prompt)
+            ai_response = self._call_ai(prompt)
             criticality_data = self._extract_json_from_response(ai_response)
             
             if criticality_data:
@@ -512,7 +520,7 @@ class ProjectReliabilitySupport:
             """
             
             try:
-                ai_response = self.ai._call_openai_api(prompt)
+                ai_response = self._call_ai(prompt)
                 strategy_data = self._extract_json_from_response(ai_response)
                 
                 if strategy_data:
@@ -585,7 +593,7 @@ class ProjectReliabilitySupport:
         """
         
         try:
-            ai_response = self.ai._call_openai_api(prompt)
+            ai_response = self._call_ai(prompt)
             spare_parts_data = self._extract_json_from_response(ai_response)
             
             if spare_parts_data:
@@ -658,7 +666,7 @@ class ProjectReliabilitySupport:
         """
         
         try:
-            ai_response = self.ai._call_openai_api(prompt)
+            ai_response = self._call_ai(prompt)
             material_data = self._extract_json_from_response(ai_response)
             
             if material_data:
