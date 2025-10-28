@@ -30,7 +30,7 @@ The application follows a modular design with specialized analysis modules:
 - **Criticality Analysis**: Equipment ranking based on safety, environmental, production, and cost impact
 - **PM Optimization**: Preventive maintenance interval optimization using reliability data
 - **Bad Actor Analysis**: Enhanced identification of problematic equipment with work order upload, AI-powered failure validation, financial impact ranking (top 10-50), damage/cause code matrix, and action assignment with categorization (Criticality/Strategy/RCA/Others)
-- **RCA Analysis**: Systematic root cause analysis with multiple methodologies
+- **RCA Analysis**: Systematic root cause analysis with multiple methodologies (5-Why, Fishbone, Fault Tree, Barrier Analysis) and **RCA Review Mode** where users can upload existing RCA reports for expert Reliabot analysis to identify gaps, wrong assumptions, hypothesis issues, execution problems, and recommendation quality with comprehensive review reports and export capabilities
 
 ## Database Schema Design
 - **Equipment Table**: Core equipment master data with relationships to failure modes and maintenance records

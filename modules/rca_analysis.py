@@ -20,12 +20,14 @@ class RCAAnalysis:
         # Mode selection
         mode = st.radio(
             "Analysis Mode",
-            ["New RCA", "View Existing", "RCA Templates", "Trending Analysis"],
+            ["New RCA", "RCA Review (Upload & Analyze)", "View Existing", "RCA Templates", "Trending Analysis"],
             horizontal=True
         )
         
         if mode == "New RCA":
             self._render_new_rca()
+        elif mode == "RCA Review (Upload & Analyze)":
+            self._render_rca_review()
         elif mode == "View Existing":
             self._render_view_existing()
         elif mode == "RCA Templates":
@@ -547,6 +549,136 @@ class RCAAnalysis:
                     )
                 else:
                     st.error("Please fill in required fields")
+    
+    def _render_rca_review(self):
+        """Render RCA Review interface for uploading and analyzing existing RCA reports"""
+        st.subheader("🤖 Reliabot RCA Expert Review")
+        
+        st.markdown("""
+        **Upload your existing RCA report and let Reliabot provide expert analysis:**
+        
+        Reliabot will review your RCA report and identify:
+        - 🔍 **Gaps in analysis** - Missing information or incomplete investigation
+        - ⚠️ **Points not captured** - Important aspects overlooked
+        - 🚧 **Execution problems** - Issues with methodology or approach
+        - 💭 **Hypothesis issues** - Weak or unsupported hypotheses
+        - ❌ **Wrong assumptions** - Incorrect or unverified assumptions
+        - ✅ **Recommendation quality** - Assessment of proposed corrective actions
+        """)
+        
+        st.markdown("---")
+        
+        # Document upload section
+        st.markdown("### 📄 Upload RCA Report")
+        
+        uploaded_files = st.file_uploader(
+            "Upload RCA Report Documents (PDF, Word, Excel, CSV, Text)",
+            type=['pdf', 'docx', 'xlsx', 'csv', 'txt'],
+            accept_multiple_files=True,
+            help="Upload your completed RCA reports for Reliabot expert review"
+        )
+        
+        if uploaded_files:
+            st.success(f"✅ {len(uploaded_files)} document(s) uploaded successfully")
+            
+            # Display uploaded files
+            with st.expander("📁 Uploaded Documents", expanded=True):
+                for file in uploaded_files:
+                    col1, col2, col3 = st.columns([3, 1, 1])
+                    with col1:
+                        st.write(f"📄 {file.name}")
+                    with col2:
+                        st.write(f"{file.size / 1024:.1f} KB")
+                    with col3:
+                        st.write(file.type.split('/')[-1].upper())
+            
+            st.markdown("---")
+            
+            # Review context inputs
+            st.markdown("### ⚙️ Review Context (Optional)")
+            
+            col1, col2 = st.columns(2)
+            
+            with col1:
+                rca_title = st.text_input(
+                    "RCA Title/Reference",
+                    placeholder="e.g., Pump P-101 Bearing Failure RCA"
+                )
+                
+                rca_method_used = st.selectbox(
+                    "RCA Methodology Used",
+                    ["Unknown", "5-Why Analysis", "Fishbone Diagram", "Fault Tree Analysis", 
+                     "Barrier Analysis", "Apollo RCA", "TapRooT", "Kepner-Tregoe", "Other"]
+                )
+            
+            with col2:
+                incident_severity = st.selectbox(
+                    "Incident Severity",
+                    ["Unknown", "Minor", "Moderate", "Major", "Critical", "Catastrophic"]
+                )
+                
+                reviewer_name = st.text_input(
+                    "Your Name (Review Requestor)",
+                    placeholder="Enter your name"
+                )
+            
+            focus_areas = st.multiselect(
+                "Focus Areas for Review (Select specific areas or leave blank for comprehensive review)",
+                ["Gap Analysis", "Hypothesis Validation", "Assumption Checking", 
+                 "Root Cause Validity", "Recommendation Quality", "Evidence Sufficiency",
+                 "Contributing Factors", "Preventive Actions", "Corrective Actions"]
+            )
+            
+            additional_context = st.text_area(
+                "Additional Context or Specific Concerns",
+                placeholder="Any specific aspects you want Reliabot to focus on...",
+                height=100
+            )
+            
+            st.markdown("---")
+            
+            # Start review button
+            if st.button("🚀 Start Reliabot Expert Review", type="primary"):
+                if not uploaded_files:
+                    st.error("Please upload at least one RCA document")
+                else:
+                    # Parse documents
+                    with st.spinner("📖 Reading RCA documents..."):
+                        documents_content = self._parse_uploaded_documents(uploaded_files)
+                    
+                    if documents_content:
+                        st.success(f"✅ Successfully extracted text from {len(documents_content)} document(s)")
+                        
+                        # Perform Reliabot review
+                        review_context = {
+                            'title': rca_title,
+                            'method': rca_method_used,
+                            'severity': incident_severity,
+                            'reviewer': reviewer_name,
+                            'focus_areas': focus_areas,
+                            'additional_context': additional_context
+                        }
+                        
+                        review_results = self._perform_reliabot_rca_review(
+                            documents_content, 
+                            review_context
+                        )
+                        
+                        if review_results:
+                            # Store in session state for export
+                            st.session_state['rca_review_results'] = review_results
+                            st.session_state['rca_review_context'] = review_context
+                            st.session_state['rca_review_timestamp'] = datetime.now()
+                    else:
+                        st.error("Failed to extract text from documents. Please ensure they are text-based PDFs or valid document formats.")
+        
+        # Display review results if available
+        if 'rca_review_results' in st.session_state:
+            st.markdown("---")
+            self._display_rca_review_results(
+                st.session_state['rca_review_results'],
+                st.session_state.get('rca_review_context', {})
+            )
     
     def _perform_ai_rca_investigation(self, equipment: Dict, incident_date, incident_time,
                                     failure_description: str, immediate_cause: str, context: Dict):
@@ -1336,3 +1468,448 @@ class RCAAnalysis:
     def _update_rca_status(self, rca_id: int):
         """Update RCA status"""
         st.info(f"Status update for RCA ID {rca_id} would be implemented here.")
+    
+    def _parse_uploaded_documents(self, uploaded_files) -> List[Dict[str, str]]:
+        """Parse uploaded RCA documents and extract text content"""
+        import PyPDF2
+        import docx
+        import io
+        
+        documents = []
+        
+        for uploaded_file in uploaded_files:
+            try:
+                file_extension = uploaded_file.name.split('.')[-1].lower()
+                content = ""
+                
+                if file_extension == 'pdf':
+                    # Parse PDF
+                    pdf_reader = PyPDF2.PdfReader(io.BytesIO(uploaded_file.read()))
+                    for page in pdf_reader.pages:
+                        content += page.extract_text() + "\n"
+                
+                elif file_extension == 'docx':
+                    # Parse Word document
+                    doc = docx.Document(io.BytesIO(uploaded_file.read()))
+                    for para in doc.paragraphs:
+                        content += para.text + "\n"
+                
+                elif file_extension == 'xlsx':
+                    # Parse Excel
+                    df = pd.read_excel(io.BytesIO(uploaded_file.read()), sheet_name=None)
+                    for sheet_name, sheet_data in df.items():
+                        content += f"\n=== Sheet: {sheet_name} ===\n"
+                        content += sheet_data.to_string() + "\n"
+                
+                elif file_extension == 'csv':
+                    # Parse CSV
+                    df = pd.read_csv(io.BytesIO(uploaded_file.read()))
+                    content = df.to_string()
+                
+                elif file_extension == 'txt':
+                    # Parse text file
+                    content = uploaded_file.read().decode('utf-8')
+                
+                if content.strip():
+                    documents.append({
+                        'filename': uploaded_file.name,
+                        'content': content,
+                        'type': file_extension
+                    })
+                else:
+                    st.warning(f"⚠️ No text extracted from {uploaded_file.name}")
+            
+            except Exception as e:
+                st.error(f"❌ Error parsing {uploaded_file.name}: {str(e)}")
+        
+        return documents
+    
+    def _perform_reliabot_rca_review(self, documents: List[Dict], context: Dict) -> Dict:
+        """Perform Reliabot expert review of RCA report"""
+        with st.spinner("🤖 Reliabot is analyzing your RCA report..."):
+            try:
+                # Combine document content (limit to avoid token issues)
+                combined_content = "\n\n".join([
+                    f"=== Document: {doc['filename']} ===\n{doc['content'][:8000]}"
+                    for doc in documents[:3]  # Limit to 3 documents
+                ])
+                
+                # Limit total content size
+                if len(combined_content) > 20000:
+                    combined_content = combined_content[:20000] + "\n\n[Content truncated...]"
+                
+                # Build focus areas string
+                focus_str = ""
+                if context.get('focus_areas'):
+                    focus_str = f"\nPay special attention to: {', '.join(context['focus_areas'])}"
+                
+                prompt = f"""
+                You are Reliabot, an expert RCA (Root Cause Analysis) reviewer with deep knowledge of:
+                - Industry best practices (ISO 14224, OREDA, API standards)
+                - RCA methodologies (5-Why, Fishbone, Fault Tree, Barrier Analysis, etc.)
+                - Oil & Gas equipment reliability
+                - Failure analysis and investigation techniques
+                
+                Review the following RCA report and provide expert feedback.
+                
+                RCA REPORT DETAILS:
+                Title: {context.get('title', 'Not specified')}
+                Method Used: {context.get('method', 'Unknown')}
+                Severity: {context.get('severity', 'Unknown')}
+                Reviewer: {context.get('reviewer', 'Not specified')}
+                {focus_str}
+                
+                Additional Context: {context.get('additional_context', 'None')}
+                
+                RCA REPORT CONTENT:
+                {combined_content}
+                
+                Provide a comprehensive expert review in JSON format:
+                {{
+                    "overall_assessment": {{
+                        "quality_rating": "Excellent/Good/Fair/Poor",
+                        "completeness_score": "1-10 scale",
+                        "methodology_appropriate": "yes/no with explanation",
+                        "summary": "2-3 sentence overall assessment"
+                    }},
+                    "gaps_identified": [
+                        {{
+                            "category": "Investigation/Analysis/Documentation/Evidence",
+                            "gap_description": "specific gap identified",
+                            "severity": "critical/major/minor",
+                            "recommendation": "how to address this gap"
+                        }}
+                    ],
+                    "points_not_captured": [
+                        {{
+                            "missing_element": "what was not captured",
+                            "importance": "high/medium/low",
+                            "why_important": "explanation of importance",
+                            "suggestion": "what should be added"
+                        }}
+                    ],
+                    "execution_problems": [
+                        {{
+                            "problem": "methodological or execution issue",
+                            "impact": "how this affects RCA validity",
+                            "correction": "how to fix this"
+                        }}
+                    ],
+                    "hypothesis_issues": [
+                        {{
+                            "hypothesis": "the hypothesis in question",
+                            "issue": "what's wrong with it",
+                            "evidence_quality": "strong/weak/missing",
+                            "recommendation": "how to strengthen or revise"
+                        }}
+                    ],
+                    "wrong_assumptions": [
+                        {{
+                            "assumption": "the incorrect assumption",
+                            "why_wrong": "explanation of the error",
+                            "correct_approach": "what should be assumed instead",
+                            "risk": "risk if this assumption is not corrected"
+                        }}
+                    ],
+                    "recommendation_quality": {{
+                        "corrective_actions_assessment": "evaluation of proposed corrective actions",
+                        "preventive_actions_assessment": "evaluation of preventive measures",
+                        "implementation_feasibility": "realistic/challenging/unrealistic",
+                        "specific_improvements": [
+                            {{
+                                "original_recommendation": "the recommendation being reviewed",
+                                "issue": "what's wrong or missing",
+                                "improved_recommendation": "better version"
+                            }}
+                        ]
+                    }},
+                    "positive_aspects": [
+                        "well-done aspect 1",
+                        "well-done aspect 2"
+                    ],
+                    "critical_concerns": [
+                        {{
+                            "concern": "critical issue that must be addressed",
+                            "why_critical": "explanation",
+                            "action_required": "what must be done"
+                        }}
+                    ],
+                    "best_practice_adherence": {{
+                        "strengths": ["practices followed well"],
+                        "weaknesses": ["practices not followed"],
+                        "industry_standard_compliance": "compliant/partial/non-compliant"
+                    }},
+                    "recommendations_summary": {{
+                        "immediate_actions": ["urgent actions needed"],
+                        "short_term_improvements": ["improvements for next 30 days"],
+                        "long_term_enhancements": ["strategic improvements"]
+                    }},
+                    "overall_verdict": "comprehensive final verdict and rating"
+                }}
+                
+                Be thorough, specific, and constructive. Focus on helping improve the RCA quality.
+                """
+                
+                response = self.ai_assistant.client.chat.completions.create(
+                    model=self.ai_assistant.model,
+                    messages=[
+                        {"role": "system", "content": "You are Reliabot, an expert RCA reviewer with deep knowledge of reliability engineering, failure analysis, and industry best practices."},
+                        {"role": "user", "content": prompt}
+                    ],
+                    response_format={"type": "json_object"},
+                    temperature=0.3,
+                    max_tokens=4000
+                )
+                
+                results = json.loads(response.choices[0].message.content)
+                
+                st.success("✅ Reliabot review completed!")
+                
+                return results
+                
+            except Exception as e:
+                st.error(f"❌ AI Review Failed: {str(e)}")
+                import traceback
+                st.error(f"Details: {traceback.format_exc()}")
+                return None
+    
+    def _display_rca_review_results(self, results: Dict, context: Dict):
+        """Display Reliabot RCA review results with export options"""
+        st.markdown("## 📊 Reliabot Expert Review Results")
+        
+        # Header with export options
+        col1, col2, col3 = st.columns([2, 1, 1])
+        
+        with col1:
+            st.markdown(f"**RCA Report:** {context.get('title', 'Untitled')}")
+            st.markdown(f"**Reviewed by:** {context.get('reviewer', 'Unknown')} | **Date:** {st.session_state.get('rca_review_timestamp', datetime.now()).strftime('%Y-%m-%d %H:%M')}")
+        
+        with col2:
+            if st.button("📄 Export as Text Report"):
+                report_text = self._generate_text_review_report(results, context)
+                st.download_button(
+                    label="Download Text Report",
+                    data=report_text,
+                    file_name=f"RCA_Review_{datetime.now().strftime('%Y%m%d_%H%M%S')}.txt",
+                    mime="text/plain"
+                )
+        
+        with col3:
+            if st.button("📊 Export as JSON"):
+                st.download_button(
+                    label="Download JSON",
+                    data=json.dumps(results, indent=2),
+                    file_name=f"RCA_Review_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json",
+                    mime="application/json"
+                )
+        
+        st.markdown("---")
+        
+        # Overall Assessment
+        st.markdown("### 🎯 Overall Assessment")
+        
+        overall = results.get('overall_assessment', {})
+        
+        col1, col2, col3 = st.columns(3)
+        
+        with col1:
+            quality = overall.get('quality_rating', 'Unknown')
+            quality_color = {'Excellent': 'green', 'Good': 'blue', 'Fair': 'orange', 'Poor': 'red'}.get(quality, 'gray')
+            st.markdown(f"**Quality Rating:** <span style='color: {quality_color}; font-size: 20px; font-weight: bold'>{quality}</span>", unsafe_allow_html=True)
+        
+        with col2:
+            completeness = overall.get('completeness_score', 'N/A')
+            st.metric("Completeness Score", f"{completeness}/10")
+        
+        with col3:
+            methodology = overall.get('methodology_appropriate', 'Unknown')
+            st.markdown(f"**Methodology:** {'✅ Appropriate' if 'yes' in str(methodology).lower() else '⚠️ Needs Review'}")
+        
+        st.info(overall.get('summary', 'No summary available'))
+        
+        # Gaps Identified
+        if results.get('gaps_identified'):
+            st.markdown("### 🔍 Gaps Identified")
+            
+            for i, gap in enumerate(results['gaps_identified'], 1):
+                severity_emoji = {'critical': '🔴', 'major': '🟠', 'minor': '🟡'}.get(gap.get('severity', 'minor').lower(), '⚪')
+                
+                with st.expander(f"{severity_emoji} Gap #{i}: {gap.get('category', 'Unknown')} - {gap.get('severity', 'Unknown').upper()}"):
+                    st.write(f"**Description:** {gap.get('gap_description', 'N/A')}")
+                    st.write(f"**Recommendation:** {gap.get('recommendation', 'N/A')}")
+        
+        # Points Not Captured
+        if results.get('points_not_captured'):
+            st.markdown("### ⚠️ Points Not Captured")
+            
+            for i, point in enumerate(results['points_not_captured'], 1):
+                importance_emoji = {'high': '🔴', 'medium': '🟠', 'low': '🟡'}.get(point.get('importance', 'low').lower(), '⚪')
+                
+                with st.expander(f"{importance_emoji} Missing Element #{i}: {point.get('missing_element', 'Unknown')}"):
+                    st.write(f"**Importance:** {point.get('importance', 'N/A')}")
+                    st.write(f"**Why Important:** {point.get('why_important', 'N/A')}")
+                    st.write(f"**Suggestion:** {point.get('suggestion', 'N/A')}")
+        
+        # Execution Problems
+        if results.get('execution_problems'):
+            st.markdown("### 🚧 Execution Problems")
+            
+            for i, problem in enumerate(results['execution_problems'], 1):
+                with st.expander(f"Problem #{i}: {problem.get('problem', 'Unknown')}"):
+                    st.write(f"**Impact:** {problem.get('impact', 'N/A')}")
+                    st.write(f"**Correction:** {problem.get('correction', 'N/A')}")
+        
+        # Hypothesis Issues
+        if results.get('hypothesis_issues'):
+            st.markdown("### 💭 Hypothesis Issues")
+            
+            for i, hypo in enumerate(results['hypothesis_issues'], 1):
+                with st.expander(f"Hypothesis #{i}: {hypo.get('hypothesis', 'Unknown')}"):
+                    st.write(f"**Issue:** {hypo.get('issue', 'N/A')}")
+                    st.write(f"**Evidence Quality:** {hypo.get('evidence_quality', 'N/A')}")
+                    st.write(f"**Recommendation:** {hypo.get('recommendation', 'N/A')}")
+        
+        # Wrong Assumptions
+        if results.get('wrong_assumptions'):
+            st.markdown("### ❌ Wrong Assumptions")
+            
+            for i, assumption in enumerate(results['wrong_assumptions'], 1):
+                with st.expander(f"⚠️ Assumption #{i}: {assumption.get('assumption', 'Unknown')}"):
+                    st.write(f"**Why Wrong:** {assumption.get('why_wrong', 'N/A')}")
+                    st.write(f"**Correct Approach:** {assumption.get('correct_approach', 'N/A')}")
+                    st.write(f"**Risk:** {assumption.get('risk', 'N/A')}")
+        
+        # Recommendation Quality
+        if results.get('recommendation_quality'):
+            st.markdown("### ✅ Recommendation Quality Assessment")
+            
+            rec_quality = results['recommendation_quality']
+            
+            st.write(f"**Corrective Actions:** {rec_quality.get('corrective_actions_assessment', 'N/A')}")
+            st.write(f"**Preventive Actions:** {rec_quality.get('preventive_actions_assessment', 'N/A')}")
+            st.write(f"**Implementation Feasibility:** {rec_quality.get('implementation_feasibility', 'N/A')}")
+            
+            if rec_quality.get('specific_improvements'):
+                st.markdown("**Specific Improvements:**")
+                for i, improvement in enumerate(rec_quality['specific_improvements'], 1):
+                    with st.expander(f"Improvement #{i}"):
+                        st.write(f"**Original:** {improvement.get('original_recommendation', 'N/A')}")
+                        st.write(f"**Issue:** {improvement.get('issue', 'N/A')}")
+                        st.write(f"**Improved:** {improvement.get('improved_recommendation', 'N/A')}")
+        
+        # Positive Aspects
+        if results.get('positive_aspects'):
+            st.markdown("### 🌟 Positive Aspects")
+            
+            for aspect in results['positive_aspects']:
+                st.success(f"✅ {aspect}")
+        
+        # Critical Concerns
+        if results.get('critical_concerns'):
+            st.markdown("### 🚨 Critical Concerns")
+            
+            for concern in results['critical_concerns']:
+                st.error(f"**Concern:** {concern.get('concern', 'N/A')}")
+                st.write(f"**Why Critical:** {concern.get('why_critical', 'N/A')}")
+                st.write(f"**Action Required:** {concern.get('action_required', 'N/A')}")
+        
+        # Best Practice Adherence
+        if results.get('best_practice_adherence'):
+            st.markdown("### 📋 Best Practice Adherence")
+            
+            bp = results['best_practice_adherence']
+            
+            col1, col2 = st.columns(2)
+            
+            with col1:
+                st.markdown("**Strengths:**")
+                for strength in bp.get('strengths', []):
+                    st.write(f"✅ {strength}")
+            
+            with col2:
+                st.markdown("**Weaknesses:**")
+                for weakness in bp.get('weaknesses', []):
+                    st.write(f"⚠️ {weakness}")
+            
+            st.info(f"**Industry Standard Compliance:** {bp.get('industry_standard_compliance', 'Unknown')}")
+        
+        # Recommendations Summary
+        if results.get('recommendations_summary'):
+            st.markdown("### 📝 Recommendations Summary")
+            
+            rec_summary = results['recommendations_summary']
+            
+            col1, col2, col3 = st.columns(3)
+            
+            with col1:
+                st.markdown("**Immediate Actions:**")
+                for action in rec_summary.get('immediate_actions', []):
+                    st.write(f"🔴 {action}")
+            
+            with col2:
+                st.markdown("**Short-Term (30 days):**")
+                for action in rec_summary.get('short_term_improvements', []):
+                    st.write(f"🟠 {action}")
+            
+            with col3:
+                st.markdown("**Long-Term:**")
+                for action in rec_summary.get('long_term_enhancements', []):
+                    st.write(f"🟢 {action}")
+        
+        # Overall Verdict
+        st.markdown("### 🏆 Overall Verdict")
+        st.success(results.get('overall_verdict', 'No verdict provided'))
+    
+    def _generate_text_review_report(self, results: Dict, context: Dict) -> str:
+        """Generate a text-based review report for export"""
+        report = []
+        report.append("=" * 80)
+        report.append("RELIABOT RCA EXPERT REVIEW REPORT")
+        report.append("=" * 80)
+        report.append("")
+        report.append(f"RCA Report: {context.get('title', 'Untitled')}")
+        report.append(f"Method Used: {context.get('method', 'Unknown')}")
+        report.append(f"Severity: {context.get('severity', 'Unknown')}")
+        report.append(f"Reviewer: {context.get('reviewer', 'Unknown')}")
+        report.append(f"Review Date: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
+        report.append("")
+        report.append("=" * 80)
+        report.append("OVERALL ASSESSMENT")
+        report.append("=" * 80)
+        
+        overall = results.get('overall_assessment', {})
+        report.append(f"Quality Rating: {overall.get('quality_rating', 'Unknown')}")
+        report.append(f"Completeness Score: {overall.get('completeness_score', 'N/A')}/10")
+        report.append(f"Methodology Appropriate: {overall.get('methodology_appropriate', 'Unknown')}")
+        report.append(f"\nSummary: {overall.get('summary', 'N/A')}")
+        report.append("")
+        
+        # Add all sections
+        sections = [
+            ('GAPS IDENTIFIED', 'gaps_identified'),
+            ('POINTS NOT CAPTURED', 'points_not_captured'),
+            ('EXECUTION PROBLEMS', 'execution_problems'),
+            ('HYPOTHESIS ISSUES', 'hypothesis_issues'),
+            ('WRONG ASSUMPTIONS', 'wrong_assumptions'),
+            ('POSITIVE ASPECTS', 'positive_aspects'),
+            ('CRITICAL CONCERNS', 'critical_concerns')
+        ]
+        
+        for section_title, section_key in sections:
+            if results.get(section_key):
+                report.append("=" * 80)
+                report.append(section_title)
+                report.append("=" * 80)
+                report.append(json.dumps(results[section_key], indent=2))
+                report.append("")
+        
+        report.append("=" * 80)
+        report.append("OVERALL VERDICT")
+        report.append("=" * 80)
+        report.append(results.get('overall_verdict', 'No verdict provided'))
+        report.append("")
+        report.append("=" * 80)
+        report.append("END OF REPORT")
+        report.append("=" * 80)
+        
+        return "\n".join(report)
