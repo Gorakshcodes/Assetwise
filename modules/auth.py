@@ -75,19 +75,27 @@ class AuthenticationManager:
             session.add(new_user)
             session.commit()
             
-            # Send credentials email
-            if self.email_sender:
+            # Check if we can send email (production mode) or display credentials (test mode)
+            test_mode = not self.email_sender or (
+                hasattr(self.email_sender, 'test_mode') and self.email_sender.test_mode
+            ) or (
+                hasattr(self.email_sender, 'provider') and self.email_sender.provider == 'none'
+            )
+            
+            if test_mode:
+                # Test mode: return password to display on screen
+                logger.info(f"User registered successfully (test mode): {email}")
+                return True, "Registration successful!", generated_password
+            else:
+                # Production mode: send credentials via email
                 email_sent = self._send_credentials_email(email, full_name, generated_password)
                 if email_sent:
                     logger.info(f"User registered successfully: {email}")
                     return True, "Registration successful! Your login credentials have been sent to your email.", None
                 else:
                     logger.warning(f"Failed to send credentials email to {email}")
-                    # Still successful registration, return password for test mode
-                    return True, "Registration successful!", generated_password
-            else:
-                logger.info(f"User registered successfully (test mode): {email}")
-                return True, "Registration successful!", generated_password
+                    # Email failed, show credentials on screen as fallback
+                    return True, "Registration successful! Email delivery failed, your credentials are shown below.", generated_password
             
         except IntegrityError as e:
             session.rollback()
