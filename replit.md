@@ -48,14 +48,15 @@ The application follows a modular design with specialized analysis modules:
 - **Email Verification Tokens Table**: SHA-256 hashed verification tokens for email confirmation with expiry tracking and one-time use enforcement
 
 ## Authentication System
-- **Security**: Industry-standard bcrypt password hashing with configurable work factor, SHA-256 token hashing for verification links
-- **Email Verification**: Token-based email verification with 24-hour expiry, one-time use tokens, and automatic cleanup on consumption
+- **Security**: Industry-standard bcrypt password hashing with auto-generated secure passwords
+- **User Registration**: Simplified one-step registration that auto-generates strong passwords (12 characters with mixed case, digits, and special characters)
+- **Credential Delivery**: Login credentials automatically sent via email after registration (SendGrid or Resend supported)
 - **Session Management**: Streamlit session-based authentication with helper functions for auth checks and user data retrieval
 - **Access Control**: Authentication guard on main app protecting all modules - unauthenticated users are redirected to landing page
-- **Test Mode**: EMAIL_TEST_MODE enabled by default for development - verification links displayed directly in UI without requiring external email service
-- **Production Ready**: Supports SendGrid and Resend for production email delivery - simply add API keys to switch from test mode to production
-- **User Registration Flow**: Email → Verification → Password Setup → Login (following industry best practices)
-- **Password Requirements**: Minimum 8 characters enforced at registration and password setup
+- **Test Mode**: EMAIL_TEST_MODE enabled by default - displays credentials on-screen for testing without external email service
+- **Production Ready**: Supports SendGrid and Resend for production email delivery - simply add API keys to send credentials via email
+- **User Registration Flow**: Register → Receive auto-generated credentials → Login (streamlined for ease of use)
+- **Professional Landing Page**: Clean, emoji-free design with standard corporate styling
 
 ## File Processing
 - **Excel Integration**: Comprehensive Excel import/export capabilities for bulk data operations
