@@ -11,7 +11,10 @@ from modules.rca_analysis import RCAAnalysis
 from modules.excel_handler import ExcelHandler
 from modules.sap_integration import SAPIntegration
 from modules.project_reliability_support import ProjectReliabilitySupport
+from modules.landing_page import render_landing_page
+from modules.auth import is_authenticated, get_current_user, AuthenticationManager
 from utils.database import DatabaseManager
+from utils.email_sender import get_email_sender
 from database.init_db import initialize_database
 
 # Initialize database on startup
@@ -33,11 +36,26 @@ def main():
     # Initialize database
     db_manager = init_app()
     
+    # Check authentication status
+    if not is_authenticated():
+        # Show landing page with login/registration
+        render_landing_page()
+        return
+    
+    # User is authenticated - show main application
+    current_user = get_current_user()
+    
     # Initialize AI Assistant
     ai_assistant = AIAssistant()
     
     # Sidebar navigation
     st.sidebar.title("APM-AI Platform")
+    st.sidebar.markdown("---")
+    
+    # User info in sidebar
+    if current_user:
+        st.sidebar.markdown(f"👤 **{current_user.get('full_name', 'User')}**")
+        st.sidebar.markdown(f"📧 {current_user.get('email', '')}")
     st.sidebar.markdown("---")
     
     # Main navigation menu
@@ -59,6 +77,14 @@ def main():
             "📈 Reports & Analytics"
         ]
     )
+    
+    # Logout button
+    st.sidebar.markdown("---")
+    if st.sidebar.button("🚪 Logout", use_container_width=True):
+        email_sender = get_email_sender()
+        auth_manager = AuthenticationManager(email_sender=email_sender)
+        auth_manager.logout_user()
+        st.rerun()
     
     # Main content area
     if page == "🏠 Dashboard":

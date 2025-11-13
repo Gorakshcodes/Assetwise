@@ -280,6 +280,38 @@ class ProjectDeliverable(Base):
     # Relationships
     project = relationship("ReliabilityProject", back_populates="deliverables")
 
+class User(Base):
+    __tablename__ = 'users'
+    
+    id = Column(Integer, primary_key=True)
+    full_name = Column(String(200), nullable=False)
+    phone = Column(String(20))
+    email = Column(String(255), unique=True, nullable=False, index=True)
+    company = Column(String(200))
+    company_email = Column(String(255))
+    password_hash = Column(String(255))
+    is_verified = Column(Boolean, default=False)
+    is_active = Column(Boolean, default=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    last_login_at = Column(DateTime)
+    
+    # Relationships
+    verification_tokens = relationship("EmailVerificationToken", back_populates="user", cascade="all, delete-orphan")
+
+class EmailVerificationToken(Base):
+    __tablename__ = 'email_verification_tokens'
+    
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey('users.id'), nullable=False)
+    token_hash = Column(String(255), unique=True, nullable=False, index=True)
+    expires_at = Column(DateTime, nullable=False, index=True)
+    consumed_at = Column(DateTime)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    
+    # Relationships
+    user = relationship("User", back_populates="verification_tokens")
+
 def get_engine():
     """Get database engine using environment variables"""
     database_url = os.getenv('DATABASE_URL')
