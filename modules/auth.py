@@ -1,10 +1,10 @@
 import streamlit as st
 import bcrypt
 import secrets
-import hashlib
-from datetime import datetime, timedelta
+import string
+from datetime import datetime
 from typing import Dict, Optional, Tuple
-from database.models import User, EmailVerificationToken, get_session
+from database.models import User, get_session
 from sqlalchemy.exc import IntegrityError
 import logging
 
@@ -12,7 +12,7 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 class AuthenticationManager:
-    """Manage user authentication, registration, and email verification"""
+    """Manage user authentication and registration"""
     
     def __init__(self, email_sender=None):
         self.email_sender = email_sender
@@ -31,19 +31,18 @@ class AuthenticationManager:
             logger.error(f"Password verification error: {str(e)}")
             return False
     
-    def generate_verification_token(self) -> str:
-        """Generate secure random verification token"""
-        return secrets.token_urlsafe(32)
-    
-    def hash_token(self, token: str) -> str:
-        """Hash token for secure storage"""
-        return hashlib.sha256(token.encode('utf-8')).hexdigest()
+    def generate_password(self, length: int = 12) -> str:
+        """Generate a secure random password"""
+        # Include uppercase, lowercase, digits, and special characters
+        characters = string.ascii_letters + string.digits + "!@#$%^&*()"
+        password = ''.join(secrets.choice(characters) for _ in range(length))
+        return password
     
     def register_user(self, full_name: str, email: str, phone: str, 
                      company: str, company_email: Optional[str] = None) -> Tuple[bool, str, Optional[str]]:
         """
-        Register a new user and send verification email
-        Returns: (success, message, verification_token)
+        Register a new user with auto-generated password and send credentials via email
+        Returns: (success, message, generated_password)
         """
         session = get_session()
         
@@ -53,49 +52,42 @@ class AuthenticationManager:
                 return False, "Invalid email address", None
             
             # Check if user already exists
-            existing_user = session.query(User).filter_by(email=email).first()
+            existing_user = session.query(User).filter_by(email=email.lower().strip()).first()
             if existing_user:
-                if existing_user.is_verified:
-                    return False, "An account with this email already exists. Please login.", None
-                else:
-                    # User exists but not verified - resend verification
-                    return self._resend_verification(existing_user, session)
+                return False, "An account with this email already exists. Please login.", None
             
-            # Create new user (unverified, no password yet)
+            # Generate secure password
+            generated_password = self.generate_password(12)
+            password_hash = self.hash_password(generated_password)
+            
+            # Create new user with auto-generated password
             new_user = User(
                 full_name=full_name,
                 email=email.lower().strip(),
                 phone=phone,
                 company=company,
                 company_email=company_email.lower().strip() if company_email else None,
-                is_verified=False,
+                password_hash=password_hash,
+                is_verified=True,  # Auto-verified
                 is_active=True
             )
             
             session.add(new_user)
-            session.flush()
-            
-            # Generate verification token
-            token = self.generate_verification_token()
-            token_hash = self.hash_token(token)
-            
-            verification_token = EmailVerificationToken(
-                user_id=new_user.id,
-                token_hash=token_hash,
-                expires_at=datetime.utcnow() + timedelta(hours=24)
-            )
-            
-            session.add(verification_token)
             session.commit()
             
-            # Send verification email
+            # Send credentials email
             if self.email_sender:
-                email_sent = self._send_verification_email(email, full_name, token)
-                if not email_sent:
-                    logger.warning(f"Failed to send verification email to {email}")
-            
-            logger.info(f"User registered successfully: {email}")
-            return True, "Registration successful! Please check your email for verification link.", token
+                email_sent = self._send_credentials_email(email, full_name, generated_password)
+                if email_sent:
+                    logger.info(f"User registered successfully: {email}")
+                    return True, "Registration successful! Your login credentials have been sent to your email.", None
+                else:
+                    logger.warning(f"Failed to send credentials email to {email}")
+                    # Still successful registration, return password for test mode
+                    return True, "Registration successful!", generated_password
+            else:
+                logger.info(f"User registered successfully (test mode): {email}")
+                return True, "Registration successful!", generated_password
             
         except IntegrityError as e:
             session.rollback()
@@ -108,108 +100,6 @@ class AuthenticationManager:
         finally:
             session.close()
     
-    def _resend_verification(self, user: User, session) -> Tuple[bool, str, Optional[str]]:
-        """Resend verification email to unverified user"""
-        try:
-            # Generate new token
-            token = self.generate_verification_token()
-            token_hash = self.hash_token(token)
-            
-            verification_token = EmailVerificationToken(
-                user_id=user.id,
-                token_hash=token_hash,
-                expires_at=datetime.utcnow() + timedelta(hours=24)
-            )
-            
-            session.add(verification_token)
-            session.commit()
-            
-            # Send verification email
-            if self.email_sender:
-                self._send_verification_email(user.email, user.full_name, token)
-            
-            return True, "Verification email resent. Please check your inbox.", token
-        except Exception as e:
-            session.rollback()
-            logger.error(f"Resend verification error: {str(e)}")
-            return False, "Failed to resend verification email", None
-    
-    def verify_email_token(self, token: str) -> Tuple[bool, str, Optional[int]]:
-        """
-        Verify email token and return user_id if valid
-        Returns: (success, message, user_id)
-        """
-        session = get_session()
-        
-        try:
-            token_hash = self.hash_token(token)
-            
-            # Find token
-            verification = session.query(EmailVerificationToken).filter_by(
-                token_hash=token_hash
-            ).first()
-            
-            if not verification:
-                return False, "Invalid verification token", None
-            
-            # Check if already consumed
-            if verification.consumed_at:
-                return False, "This verification link has already been used", None
-            
-            # Check expiration
-            if verification.expires_at < datetime.utcnow():
-                return False, "Verification link has expired. Please request a new one.", None
-            
-            # Mark token as consumed
-            verification.consumed_at = datetime.utcnow()
-            
-            # Mark user as verified
-            user = session.query(User).filter_by(id=verification.user_id).first()
-            if user:
-                user.is_verified = True
-                session.commit()
-                logger.info(f"Email verified successfully for user: {user.email}")
-                return True, "Email verified successfully! Please set your password.", user.id
-            else:
-                return False, "User not found", None
-                
-        except Exception as e:
-            session.rollback()
-            logger.error(f"Email verification error: {str(e)}")
-            return False, f"Verification failed: {str(e)}", None
-        finally:
-            session.close()
-    
-    def set_user_password(self, user_id: int, password: str) -> Tuple[bool, str]:
-        """Set password for verified user"""
-        session = get_session()
-        
-        try:
-            # Validate password strength
-            if len(password) < 8:
-                return False, "Password must be at least 8 characters long"
-            
-            user = session.query(User).filter_by(id=user_id).first()
-            
-            if not user:
-                return False, "User not found"
-            
-            if not user.is_verified:
-                return False, "Email not verified"
-            
-            # Hash and set password
-            user.password_hash = self.hash_password(password)
-            session.commit()
-            
-            logger.info(f"Password set successfully for user: {user.email}")
-            return True, "Password set successfully! You can now login."
-            
-        except Exception as e:
-            session.rollback()
-            logger.error(f"Set password error: {str(e)}")
-            return False, f"Failed to set password: {str(e)}"
-        finally:
-            session.close()
     
     def login_user(self, email: str, password: str) -> Tuple[bool, str, Optional[Dict]]:
         """
@@ -224,14 +114,11 @@ class AuthenticationManager:
             if not user:
                 return False, "Invalid email or password", None
             
-            if not user.is_verified:
-                return False, "Please verify your email before logging in", None
-            
             if not user.is_active:
                 return False, "Your account has been deactivated. Please contact support.", None
             
             if not user.password_hash:
-                return False, "Please set your password first", None
+                return False, "Account not properly configured. Please contact support.", None
             
             # Verify password
             if not self.verify_password(password, user.password_hash):
@@ -262,51 +149,39 @@ class AuthenticationManager:
         finally:
             session.close()
     
-    def _send_verification_email(self, email: str, full_name: str, token: str) -> bool:
-        """Send verification email (placeholder for email integration)"""
+    def _send_credentials_email(self, email: str, full_name: str, password: str) -> bool:
+        """Send login credentials via email"""
         try:
             if not self.email_sender:
                 logger.warning("Email sender not configured")
-                # For development: print token to console
-                logger.info(f"VERIFICATION TOKEN for {email}: {token}")
+                logger.info(f"LOGIN CREDENTIALS for {email}: {password}")
                 return False
             
-            # Get app URL (Replit domain or localhost)
-            import os
-            replit_domain = os.getenv('REPLIT_DEV_DOMAIN') or os.getenv('REPL_SLUG')
-            if replit_domain:
-                verification_url = f"https://{replit_domain}.repl.co?mode=verify&token={token}"
-            else:
-                verification_url = f"http://localhost:5000?mode=verify&token={token}"
-            
-            subject = "Verify Your APM-AI Account"
+            subject = "Your APM-AI Login Credentials"
             
             html_body = f"""
             <html>
             <body style="font-family: Arial, sans-serif; line-height: 1.6; color: #333;">
                 <div style="max-width: 600px; margin: 0 auto; padding: 20px;">
-                    <h2 style="color: #2c3e50;">Welcome to APM-AI Platform!</h2>
+                    <h2 style="color: #2c3e50;">Welcome to APM-AI Platform</h2>
                     
-                    <p>Hi {full_name},</p>
+                    <p>Hello {full_name},</p>
                     
-                    <p>Thank you for registering with APM-AI. Please verify your email address by clicking the button below:</p>
+                    <p>Your account has been created successfully. Below are your login credentials:</p>
                     
-                    <div style="text-align: center; margin: 30px 0;">
-                        <a href="{verification_url}" 
-                           style="background-color: #3498db; color: white; padding: 12px 30px; 
-                                  text-decoration: none; border-radius: 5px; display: inline-block;">
-                            Verify Email Address
-                        </a>
+                    <div style="background-color: #f8f9fa; padding: 20px; border-left: 4px solid #3498db; margin: 20px 0;">
+                        <p style="margin: 5px 0;"><strong>Login Email:</strong> {email}</p>
+                        <p style="margin: 5px 0;"><strong>Password:</strong> {password}</p>
                     </div>
                     
-                    <p>Or copy and paste this link into your browser:</p>
-                    <p style="background-color: #f4f4f4; padding: 10px; word-break: break-all;">
-                        {verification_url}
-                    </p>
+                    <p><strong>Important Security Notes:</strong></p>
+                    <ul>
+                        <li>Please keep your credentials secure</li>
+                        <li>Do not share your password with anyone</li>
+                        <li>Change your password after first login from your profile settings</li>
+                    </ul>
                     
-                    <p><strong>This link will expire in 24 hours.</strong></p>
-                    
-                    <p>If you didn't create an account, please ignore this email.</p>
+                    <p>You can now login to the platform using these credentials.</p>
                     
                     <hr style="border: none; border-top: 1px solid #ddd; margin: 30px 0;">
                     
@@ -319,17 +194,21 @@ class AuthenticationManager:
             """
             
             text_body = f"""
-            Welcome to APM-AI Platform!
+            Welcome to APM-AI Platform
             
-            Hi {full_name},
+            Hello {full_name},
             
-            Thank you for registering with APM-AI. Please verify your email address by visiting:
+            Your account has been created successfully. Below are your login credentials:
             
-            {verification_url}
+            Login Email: {email}
+            Password: {password}
             
-            This link will expire in 24 hours.
+            Important Security Notes:
+            - Please keep your credentials secure
+            - Do not share your password with anyone
+            - Change your password after first login from your profile settings
             
-            If you didn't create an account, please ignore this email.
+            You can now login to the platform using these credentials.
             """
             
             # Send email using configured sender
@@ -341,7 +220,7 @@ class AuthenticationManager:
             )
             
         except Exception as e:
-            logger.error(f"Send email error: {str(e)}")
+            logger.error(f"Send credentials email error: {str(e)}")
             return False
     
     def logout_user(self):
