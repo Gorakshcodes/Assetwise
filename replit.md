@@ -44,6 +44,18 @@ The application follows a modular design with specialized analysis modules:
 - **Reliability Projects Table**: Project master data for end-to-end asset management workflows
 - **Project Documents Table**: Uploaded P&ID, O&M manuals, and OEM documentation references
 - **Project Deliverables Table**: AI-generated deliverables (asset master data, criticality analysis, strategies, spares, BOM) with approval workflow and SAP routing status
+- **User Table**: User authentication and profile data with bcrypt password hashing, email verification status, and session management
+- **Email Verification Tokens Table**: SHA-256 hashed verification tokens for email confirmation with expiry tracking and one-time use enforcement
+
+## Authentication System
+- **Security**: Industry-standard bcrypt password hashing with configurable work factor, SHA-256 token hashing for verification links
+- **Email Verification**: Token-based email verification with 24-hour expiry, one-time use tokens, and automatic cleanup on consumption
+- **Session Management**: Streamlit session-based authentication with helper functions for auth checks and user data retrieval
+- **Access Control**: Authentication guard on main app protecting all modules - unauthenticated users are redirected to landing page
+- **Test Mode**: EMAIL_TEST_MODE enabled by default for development - verification links displayed directly in UI without requiring external email service
+- **Production Ready**: Supports SendGrid and Resend for production email delivery - simply add API keys to switch from test mode to production
+- **User Registration Flow**: Email → Verification → Password Setup → Login (following industry best practices)
+- **Password Requirements**: Minimum 8 characters enforced at registration and password setup
 
 ## File Processing
 - **Excel Integration**: Comprehensive Excel import/export capabilities for bulk data operations

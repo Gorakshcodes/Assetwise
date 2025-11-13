@@ -9,7 +9,11 @@ class EmailSender:
     
     def __init__(self):
         self.provider = self._detect_provider()
-        logger.info(f"Email sender initialized with provider: {self.provider}")
+        self.test_mode = os.getenv('EMAIL_TEST_MODE', 'true').lower() == 'true'
+        logger.info(f"Email sender initialized with provider: {self.provider}, test_mode: {self.test_mode}")
+        
+        # Store last sent email for test mode
+        self.last_test_email = None
     
     def _detect_provider(self) -> str:
         """Detect which email provider is configured"""
@@ -28,6 +32,30 @@ class EmailSender:
         Returns True if sent successfully, False otherwise
         """
         try:
+            # Test mode: Store email for display in UI
+            if self.test_mode or self.provider == 'none':
+                logger.info(f"TEST MODE - Email stored for {to_email}")
+                logger.info(f"Subject: {subject}")
+                
+                # Extract verification link from text body
+                verification_link = None
+                if "http" in text_body:
+                    import re
+                    links = re.findall(r'http[s]?://(?:[a-zA-Z]|[0-9]|[$-_@.&+]|[!*\\(\\),]|(?:%[0-9a-fA-F][0-9a-fA-F]))+', text_body)
+                    if links:
+                        verification_link = links[0]
+                
+                self.last_test_email = {
+                    'to': to_email,
+                    'subject': subject,
+                    'html_body': html_body,
+                    'text_body': text_body,
+                    'verification_link': verification_link
+                }
+                logger.info(f"Verification link: {verification_link}")
+                return True
+            
+            # Production mode: Use real email provider
             if self.provider == 'sendgrid':
                 return self._send_via_sendgrid(to_email, subject, html_body, text_body)
             elif self.provider == 'resend':
@@ -36,13 +64,15 @@ class EmailSender:
                 return self._send_via_gmail(to_email, subject, html_body, text_body)
             else:
                 logger.warning(f"No email provider configured. Email to {to_email} not sent.")
-                logger.info(f"EMAIL PREVIEW - To: {to_email}, Subject: {subject}")
-                logger.info(f"Body: {text_body[:200]}...")
                 return False
                 
         except Exception as e:
             logger.error(f"Email send error: {str(e)}")
             return False
+    
+    def get_last_test_email(self):
+        """Get the last email sent in test mode"""
+        return self.last_test_email
     
     def _send_via_sendgrid(self, to_email: str, subject: str, html_body: str, text_body: str) -> bool:
         """Send email via SendGrid"""

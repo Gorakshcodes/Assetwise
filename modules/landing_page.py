@@ -243,24 +243,48 @@ def render_registration_form():
                 
                 if success:
                     st.success(f"✅ {message}")
+                    st.balloons()
                     
-                    # Show verification instructions
-                    st.info("""
-                    **Next Steps:**
-                    1. Check your email inbox for verification link
-                    2. Click the verification link
-                    3. Set up your password
-                    4. Login to access the platform
+                    # Check if in test mode
+                    test_mode = email_sender and (email_sender.test_mode or email_sender.provider == 'none')
                     
-                    **Note:** The verification link expires in 24 hours.
-                    """)
-                    
-                    # For development: show token if email not sent
-                    if token and email_sender and email_sender.provider == 'none':
-                        st.warning("⚠️ Email service not configured. Use this verification link:")
+                    if test_mode and token:
+                        # TEST MODE: Show verification link directly
+                        st.markdown("### 🧪 Test Mode Active")
+                        st.info("""
+                        **Email service is in TEST MODE** (no external email provider configured).
+                        
+                        For testing purposes, click the verification link below instead of checking your email:
+                        """)
+                        
+                        # Generate verification link
                         repl_url = st.get_option("browser.serverAddress") or "http://localhost:5000"
                         verification_link = f"{repl_url}?mode=verify&token={token}"
-                        st.code(verification_link)
+                        
+                        # Display clickable link
+                        st.markdown(f"**👇 Click here to verify your email:**")
+                        st.markdown(f"[✅ Verify Email and Set Password]({verification_link})")
+                        st.code(verification_link, language=None)
+                        
+                        st.success("""
+                        **Testing Flow:**
+                        1. ✅ Registration complete
+                        2. 👆 Click the verification link above
+                        3. 🔑 Set your password
+                        4. 🚀 Login to access the platform
+                        """)
+                        
+                    else:
+                        # PRODUCTION MODE: Normal email instructions
+                        st.info("""
+                        **Next Steps:**
+                        1. Check your email inbox for verification link
+                        2. Click the verification link
+                        3. Set up your password
+                        4. Login to access the platform
+                        
+                        **Note:** The verification link expires in 24 hours.
+                        """)
                 else:
                     st.error(f"❌ {message}")
 
@@ -276,8 +300,20 @@ def render_email_verification(token: str):
     email_sender = get_email_sender()
     auth_manager = AuthenticationManager(email_sender=email_sender)
     
-    # Verify token
-    success, message, user_id = auth_manager.verify_email_token(token)
+    # Check if we already verified this token (stored in session)
+    session_key = f"verified_user_{token}"
+    if session_key in st.session_state:
+        # Token already verified, get user_id from session
+        success = True
+        message = "Email verified successfully! Please set your password."
+        user_id = st.session_state[session_key]
+    else:
+        # Verify token for the first time
+        success, message, user_id = auth_manager.verify_email_token(token)
+        
+        # Store user_id in session if successful
+        if success and user_id:
+            st.session_state[session_key] = user_id
     
     if success:
         st.success(f"✅ {message}")
@@ -319,12 +355,16 @@ def render_email_verification(token: str):
                         st.success(f"✅ {pwd_message}")
                         st.balloons()
                         
+                        # Clear session verification data
+                        session_key = f"verified_user_{token}"
+                        if session_key in st.session_state:
+                            del st.session_state[session_key]
+                        
                         st.info("🎉 Your account is now ready! Please login to access the platform.")
                         
-                        # Redirect to login
-                        if st.button("Go to Login Page", type="primary"):
-                            st.query_params.clear()
-                            st.rerun()
+                        # Auto-redirect to login after 2 seconds
+                        st.query_params.clear()
+                        st.rerun()
                     else:
                         st.error(f"❌ {pwd_message}")
     else:
