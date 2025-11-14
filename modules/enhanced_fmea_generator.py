@@ -18,11 +18,55 @@ class EnhancedFMEAGenerator:
         st.title("⚠️ Enhanced FMEA Generator")
         st.markdown("Comprehensive Failure Mode and Effects Analysis with AI assistance and approval workflow")
         
+        # Check for auto-fill data from Reliabot
+        if 'autofill_payloads' in st.session_state and 'fmea' in st.session_state.autofill_payloads:
+            payload = st.session_state.autofill_payloads['fmea']
+            
+            # Show auto-fill banner
+            with st.container():
+                st.success("🤖 **Auto-fill Available from Reliabot!**")
+                col1, col2, col3 = st.columns([2, 1, 1])
+                
+                with col1:
+                    st.caption(f"📅 Extracted: {payload.get('timestamp', 'Unknown')[:19]}")
+                    st.caption(f"📊 Source: {payload.get('source', 'Reliabot')}")
+                
+                with col2:
+                    if st.button("👁️ Preview Data", key="preview_autofill_fmea"):
+                        st.session_state.show_fmea_preview = True
+                
+                with col3:
+                    if st.button("✅ Apply Auto-fill", key="apply_autofill_fmea"):
+                        self._apply_autofill_data(payload['data'])
+                        st.session_state.fmea_step = 'manual_fmea'
+                        st.success("✅ Data auto-filled! Review and edit as needed.")
+                        st.rerun()
+                
+                # Show preview if requested
+                if st.session_state.get('show_fmea_preview', False):
+                    with st.expander("📋 Preview Extracted Data", expanded=True):
+                        data = payload.get('data', {})
+                        st.json(data)
+                        
+                        if st.button("❌ Close Preview"):
+                            st.session_state.show_fmea_preview = False
+                            st.rerun()
+                
+                # Dismiss button
+                if st.button("🗑️ Dismiss Auto-fill", key="dismiss_autofill_fmea"):
+                    if 'fmea' in st.session_state.autofill_payloads:
+                        del st.session_state.autofill_payloads['fmea']
+                    st.rerun()
+                
+                st.markdown("---")
+        
         # Initialize session state for FMEA process
         if 'fmea_step' not in st.session_state:
             st.session_state.fmea_step = 'mode_selection'
         if 'fmea_primary_details' not in st.session_state:
             st.session_state.fmea_primary_details = {}
+        if 'fmea_items' not in st.session_state:
+            st.session_state.fmea_items = []
         
         # Mode selection
         if st.session_state.fmea_step == 'mode_selection':
@@ -71,6 +115,51 @@ class EnhancedFMEAGenerator:
                 if str(key).startswith('fmea_'):
                     del st.session_state[key]
             st.rerun()
+    
+    def _apply_autofill_data(self, data: Dict[str, Any]):
+        """Apply auto-fill data from Reliabot to FMEA form"""
+        try:
+            # Extract primary details if available
+            if 'equipment_name' in data:
+                st.session_state.fmea_primary_details['equipment_tag'] = data.get('equipment_name', '')
+            if 'equipment_description' in data:
+                st.session_state.fmea_primary_details['equipment_description'] = data.get('equipment_description', '')
+            
+            # Set default values for required fields if not provided
+            if 'plant' not in st.session_state.fmea_primary_details:
+                st.session_state.fmea_primary_details['plant'] = 'Auto-filled from Reliabot'
+            if 'functional_location' not in st.session_state.fmea_primary_details:
+                st.session_state.fmea_primary_details['functional_location'] = 'Auto-filled'
+            if 'analyst_name' not in st.session_state.fmea_primary_details:
+                st.session_state.fmea_primary_details['analyst_name'] = 'Reliabot Assistant'
+            if 'analysis_date' not in st.session_state.fmea_primary_details:
+                st.session_state.fmea_primary_details['analysis_date'] = datetime.now().strftime('%Y-%m-%d')
+            
+            # Extract FMEA items
+            if 'fmea_items' in data and isinstance(data['fmea_items'], list):
+                st.session_state.fmea_items = []
+                
+                for item in data['fmea_items']:
+                    fmea_item = {
+                        'failure_mode': item.get('failure_mode', ''),
+                        'cause': item.get('cause', ''),
+                        'effect': item.get('effect', ''),
+                        'severity': int(item.get('severity', 5)),
+                        'occurrence': int(item.get('occurrence', 5)),
+                        'detection': int(item.get('detection', 5)),
+                        'current_controls': item.get('current_controls', ''),
+                        'recommended_actions': item.get('recommended_actions', '')
+                    }
+                    # Calculate RPN
+                    fmea_item['rpn'] = fmea_item['severity'] * fmea_item['occurrence'] * fmea_item['detection']
+                    
+                    st.session_state.fmea_items.append(fmea_item)
+            
+            # Set mode to manual for review
+            st.session_state.fmea_mode = 'manual'
+            
+        except Exception as e:
+            st.error(f"Error applying auto-fill data: {str(e)}")
     
     def _render_primary_details_form(self):
         """Render primary details collection form"""

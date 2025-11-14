@@ -305,6 +305,207 @@ Answer the user's question following these guidelines.
         
         return {"error": "No response from Reliabot", "response": None, "thread_id": thread_id}
     
+    def upload_file_to_reliabot(self, uploaded_file, thread_id: str = "") -> Dict[str, Any]:
+        """Upload a file to Reliabot for analysis and auto-fill capabilities"""
+        from datetime import datetime
+        import io
+        
+        if not self.reliabot_enabled:
+            return {"error": "Reliabot is not available", "file_id": None, "thread_id": None, "message": None}
+        
+        try:
+            # Read file content into bytes
+            file_bytes = uploaded_file.read()
+            uploaded_file.seek(0)  # Reset file pointer
+            
+            # Upload file to OpenAI
+            file_object = self.client.files.create(
+                file=(uploaded_file.name, io.BytesIO(file_bytes)),
+                purpose='assistants'
+            )
+            
+            # Create or use existing thread
+            if thread_id and thread_id.strip():
+                thread = self.client.beta.threads.retrieve(thread_id)
+            else:
+                thread = self.client.beta.threads.create()
+            
+            # Send an initial message about the uploaded file
+            self.client.beta.threads.messages.create(
+                thread_id=thread.id,
+                role="user",
+                content=f"I've uploaded a document: {uploaded_file.name}. Please analyze it and extract relevant information for FMEA/RCM generation.",
+                attachments=[{
+                    "file_id": file_object.id,
+                    "tools": [{"type": "code_interpreter"}]
+                }]
+            )
+            
+            # Run the assistant to analyze the file
+            run = self.client.beta.threads.runs.create(
+                thread_id=thread.id,
+                assistant_id=self.reliabot_assistant_id,
+                instructions="""Analyze the uploaded document and extract relevant information for reliability engineering purposes.
+
+Focus on extracting:
+- Equipment/component names and descriptions
+- Failure modes and their descriptions
+- Causes of failures
+- Effects of failures
+- Severity, occurrence, and detection ratings (if available)
+- Maintenance recommendations
+- Any risk priority numbers (RPN) or criticality scores
+
+Provide a clear summary of what you found in the document and confirm that you can help auto-fill FMEA or RCM forms with this information."""
+            )
+            
+            # Wait for completion
+            import time
+            timeout = 60
+            start_time = time.time()
+            
+            while run.status in ['queued', 'in_progress'] and (time.time() - start_time) < timeout:
+                time.sleep(1)
+                run = self.client.beta.threads.runs.retrieve(thread_id=thread.id, run_id=run.id)
+            
+            if run.status == 'completed':
+                # Get the assistant's response
+                messages = self.client.beta.threads.messages.list(thread_id=thread.id)
+                
+                for message in messages.data:
+                    if message.role == 'assistant':
+                        content = message.content[0].text.value if message.content else "File uploaded successfully"
+                        cleaned_content = self._clean_reliabot_response(content)
+                        
+                        return {
+                            "error": None,
+                            "file_id": file_object.id,
+                            "thread_id": thread.id,
+                            "message": f"📎 **File Uploaded Successfully!**\n\n{cleaned_content}",
+                            "timestamp": datetime.now().isoformat()
+                        }
+            else:
+                return {
+                    "error": None,
+                    "file_id": file_object.id,
+                    "thread_id": thread.id,
+                    "message": f"✅ File uploaded successfully. Ask me to extract FMEA or RCM data from it!",
+                    "timestamp": datetime.now().isoformat()
+                }
+                
+        except Exception as e:
+            return {
+                "error": f"Error uploading file: {str(e)}",
+                "file_id": None,
+                "thread_id": thread_id,
+                "message": None,
+                "timestamp": datetime.now().isoformat()
+            }
+    
+    def extract_fmea_from_conversation(self, thread_id: str) -> Dict[str, Any]:
+        """Extract structured FMEA data from the current Reliabot conversation"""
+        if not self.reliabot_enabled or not thread_id:
+            return {"error": "Reliabot is not available or no conversation thread", "data": None}
+        
+        try:
+            # Ask Reliabot to extract FMEA data in structured format
+            self.client.beta.threads.messages.create(
+                thread_id=thread_id,
+                role="user",
+                content="""Please extract all FMEA-relevant information from our conversation and the uploaded documents. 
+
+Provide the data in this exact JSON format (include the json markdown code block):
+
+```json
+{
+  "equipment_name": "Equipment name",
+  "equipment_description": "Description",
+  "fmea_items": [
+    {
+      "failure_mode": "Failure mode description",
+      "cause": "Cause of failure",
+      "effect": "Effect of failure",
+      "severity": 7,
+      "occurrence": 5,
+      "detection": 6,
+      "current_controls": "Existing controls",
+      "recommended_actions": "Recommendations"
+    }
+  ]
+}
+```
+
+Make sure to provide actual numeric values (1-10) for severity, occurrence, and detection."""
+            )
+            
+            # Run the assistant
+            run = self.client.beta.threads.runs.create(
+                thread_id=thread_id,
+                assistant_id=self.reliabot_assistant_id,
+                instructions="Extract FMEA data and return it in the exact JSON format requested. Be precise and comprehensive. Include actual failure modes from the uploaded documents."
+            )
+            
+            # Wait for completion
+            import time
+            timeout = 60
+            start_time = time.time()
+            
+            while run.status in ['queued', 'in_progress'] and (time.time() - start_time) < timeout:
+                time.sleep(1)
+                run = self.client.beta.threads.runs.retrieve(thread_id=thread_id, run_id=run.id)
+            
+            if run.status == 'completed':
+                # Get all messages and look for the latest assistant response
+                messages = self.client.beta.threads.messages.list(thread_id=thread_id, order='desc', limit=10)
+                
+                # Iterate through messages to find JSON data
+                for message in messages.data:
+                    if message.role == 'assistant':
+                        # Check all content blocks
+                        for content_block in message.content:
+                            if hasattr(content_block, 'text'):
+                                content_text = content_block.text.value
+                                
+                                # Try to extract JSON from the response
+                                try:
+                                    import re
+                                    
+                                    # Look for JSON in code blocks first
+                                    json_code_match = re.search(r'```json\s*(\{.*?\})\s*```', content_text, re.DOTALL)
+                                    if json_code_match:
+                                        fmea_data = json.loads(json_code_match.group(1))
+                                        return {"error": None, "data": fmea_data}
+                                    
+                                    # Fall back to finding any JSON object
+                                    json_match = re.search(r'\{[^{}]*"fmea_items"[^{}]*\[[^\]]*\][^{}]*\}', content_text, re.DOTALL)
+                                    if json_match:
+                                        # Try to find the complete JSON object
+                                        json_str = json_match.group()
+                                        # Expand to full object
+                                        start = content_text.find(json_str)
+                                        brace_count = 0
+                                        for i in range(start, len(content_text)):
+                                            if content_text[i] == '{':
+                                                brace_count += 1
+                                            elif content_text[i] == '}':
+                                                brace_count -= 1
+                                                if brace_count == 0:
+                                                    json_str = content_text[start:i+1]
+                                                    break
+                                        
+                                        fmea_data = json.loads(json_str)
+                                        return {"error": None, "data": fmea_data}
+                                        
+                                except json.JSONDecodeError as e:
+                                    continue  # Try next content block
+                
+                return {"error": "No valid FMEA JSON found in assistant response. Please try uploading the file again or ask Reliabot to extract the data.", "data": None}
+            else:
+                return {"error": f"Assistant run failed with status: {run.status}. Please try again.", "data": None}
+                
+        except Exception as e:
+            return {"error": f"Error extracting FMEA data: {str(e)}", "data": None}
+    
     def process_query(self, query: str, db_manager) -> str:
         """Process user query and provide AI-powered response"""
         if not self.ai_enabled:

@@ -90,6 +90,10 @@ def main():
         st.session_state.reliabot_messages = []
     if "reliabot_thread_id" not in st.session_state:
         st.session_state.reliabot_thread_id = None
+    if "reliabot_uploads" not in st.session_state:
+        st.session_state.reliabot_uploads = []
+    if "autofill_payloads" not in st.session_state:
+        st.session_state.autofill_payloads = {}
     
     # Show status
     with st.sidebar:
@@ -97,6 +101,71 @@ def main():
             st.success("🟢 Online", icon="✅")
         else:
             st.warning("🔴 Offline", icon="⚠️")
+        
+        # File upload section
+        with st.expander("📎 Upload Document", expanded=False):
+            st.caption("Upload files for Reliabot to analyze and auto-fill forms")
+            
+            uploaded_file = st.file_uploader(
+                "Choose file",
+                type=['pdf', 'docx', 'doc', 'xlsx', 'xls', 'csv', 'txt'],
+                help="Supported: PDF, Word, Excel, CSV, Text (Max 10MB)",
+                label_visibility="collapsed",
+                key="reliabot_file_upload"
+            )
+            
+            if uploaded_file is not None:
+                # Validate file size (10MB limit)
+                file_size_mb = uploaded_file.size / (1024 * 1024)
+                if file_size_mb > 10:
+                    st.error(f"❌ File too large ({file_size_mb:.1f}MB). Max 10MB allowed.")
+                else:
+                    # Show file info
+                    st.info(f"📄 {uploaded_file.name} ({file_size_mb:.2f}MB)")
+                    
+                    if st.button("🚀 Upload & Analyze", use_container_width=True, key="upload_analyze_btn"):
+                        with st.spinner("Uploading and analyzing..."):
+                            # Upload file to Reliabot
+                            result = ai_assistant.upload_file_to_reliabot(
+                                uploaded_file, 
+                                st.session_state.reliabot_thread_id
+                            )
+                            
+                            if result["error"]:
+                                st.error(f"❌ Upload failed: {result['error']}")
+                            else:
+                                # Store upload metadata
+                                upload_info = {
+                                    "filename": uploaded_file.name,
+                                    "size_mb": file_size_mb,
+                                    "type": uploaded_file.type,
+                                    "openai_file_id": result.get("file_id"),
+                                    "timestamp": result.get("timestamp")
+                                }
+                                st.session_state.reliabot_uploads.append(upload_info)
+                                
+                                # Update thread ID if new one was created
+                                if result.get("thread_id"):
+                                    st.session_state.reliabot_thread_id = result["thread_id"]
+                                
+                                # Add system message to chat
+                                upload_msg = f"📎 Uploaded: **{uploaded_file.name}**"
+                                st.session_state.reliabot_messages.append({
+                                    "role": "assistant", 
+                                    "content": result.get("message", upload_msg)
+                                })
+                                
+                                st.success("✅ File uploaded successfully!")
+                                st.rerun()
+            
+            # Show uploaded files
+            if st.session_state.reliabot_uploads:
+                st.caption(f"📁 {len(st.session_state.reliabot_uploads)} file(s) uploaded")
+                st.info("💡 **Tip:** Ask Reliabot in chat to help you fill FMEA/RCM forms based on the uploaded document!")
+                
+                if st.button("🗑️ Clear files", key="clear_uploads_btn", use_container_width=True):
+                    st.session_state.reliabot_uploads = []
+                    st.rerun()
         
         # Display chat messages in sidebar
         chat_container = st.container(height=400)
