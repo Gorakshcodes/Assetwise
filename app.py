@@ -63,8 +63,6 @@ def main():
         "Navigation",
         [
             "🏠 Dashboard",
-            "🤖 AI Assistant",
-            "🔧 Reliabot (Reliability Expert)",
             "🏗️ Project Reliability Support",
             "⚠️ FMEA Generator",
             "🔧 RCM Generator",
@@ -78,6 +76,24 @@ def main():
         ]
     )
     
+    # AI Assistant selector (below main menu)
+    st.sidebar.markdown("---")
+    st.sidebar.markdown("**🤖 AI Assistants**")
+    
+    # Initialize AI assistant selection in session state
+    if "ai_assistant_choice" not in st.session_state:
+        st.session_state.ai_assistant_choice = "Reliabot"
+    
+    ai_choice = st.sidebar.radio(
+        "Select AI Assistant:",
+        ["Reliabot", "Add Your Assistant"],
+        key="ai_assistant_radio",
+        label_visibility="collapsed"
+    )
+    
+    # Store the choice in session state
+    st.session_state.ai_assistant_choice = ai_choice
+    
     # Logout button
     st.sidebar.markdown("---")
     if st.sidebar.button("🚪 Logout", use_container_width=True):
@@ -86,12 +102,100 @@ def main():
         auth_manager.logout_user()
         st.rerun()
     
-    # Main content area
-    if page == "🏠 Dashboard":
-        dashboard = Dashboard(db_manager)
-        dashboard.render()
+    # Handle AI Assistant interface (shown when user clicks on AI assistant selector)
+    if st.session_state.ai_assistant_choice == "Add Your Assistant":
+        # Show API key input interface
+        st.title("🤖 Add Your Own AI Assistant")
+        st.markdown("### Configure your custom OpenAI Assistant")
         
-    elif page == "🔧 Reliabot (Reliability Expert)":
+        with st.form("custom_assistant_form"):
+            st.markdown("**Enter your OpenAI API credentials**")
+            
+            custom_api_key = st.text_input(
+                "OpenAI API Key",
+                type="password",
+                help="Your OpenAI API key (starts with 'sk-')"
+            )
+            
+            custom_assistant_id = st.text_input(
+                "Assistant ID (Optional)",
+                help="Your custom OpenAI Assistant ID (starts with 'asst_'). Leave blank to use standard GPT model."
+            )
+            
+            save_button = st.form_submit_button("💾 Save and Activate", use_container_width=True)
+            
+            if save_button:
+                if custom_api_key and custom_api_key.startswith("sk-"):
+                    st.session_state.custom_api_key = custom_api_key
+                    st.session_state.custom_assistant_id = custom_assistant_id if custom_assistant_id else None
+                    st.success("✅ Custom AI Assistant configured successfully!")
+                    st.info("You can now chat with your custom assistant below.")
+                else:
+                    st.error("❌ Please enter a valid OpenAI API key (starts with 'sk-')")
+        
+        # Show chat interface if custom API key is configured
+        if "custom_api_key" in st.session_state and st.session_state.custom_api_key:
+            st.markdown("---")
+            st.markdown("### Chat with Your Assistant")
+            
+            # Initialize custom assistant messages
+            if "custom_assistant_messages" not in st.session_state:
+                st.session_state.custom_assistant_messages = []
+            
+            # Display chat messages
+            for message in st.session_state.custom_assistant_messages:
+                with st.chat_message(message["role"]):
+                    st.markdown(message["content"])
+            
+            # Chat input
+            if prompt := st.chat_input("Ask your custom assistant..."):
+                st.session_state.custom_assistant_messages.append({"role": "user", "content": prompt})
+                with st.chat_message("user"):
+                    st.markdown(prompt)
+                
+                with st.chat_message("assistant"):
+                    with st.spinner("Processing..."):
+                        try:
+                            from openai import OpenAI
+                            custom_client = OpenAI(api_key=st.session_state.custom_api_key)
+                            
+                            # Use custom assistant or standard chat
+                            if st.session_state.get("custom_assistant_id"):
+                                # Use Assistants API
+                                st.info("Custom Assistant API integration coming soon. Using standard chat for now.")
+                                response = custom_client.chat.completions.create(
+                                    model="gpt-4",
+                                    messages=st.session_state.custom_assistant_messages
+                                )
+                                assistant_response = response.choices[0].message.content
+                            else:
+                                # Use standard chat
+                                response = custom_client.chat.completions.create(
+                                    model="gpt-4",
+                                    messages=st.session_state.custom_assistant_messages
+                                )
+                                assistant_response = response.choices[0].message.content
+                            
+                            st.markdown(assistant_response)
+                            st.session_state.custom_assistant_messages.append({
+                                "role": "assistant",
+                                "content": assistant_response
+                            })
+                        except Exception as e:
+                            error_msg = f"❌ Error: {str(e)}"
+                            st.error(error_msg)
+                            st.session_state.custom_assistant_messages.append({
+                                "role": "assistant",
+                                "content": error_msg
+                            })
+            
+            # Clear conversation button
+            if st.button("🗑️ Clear Conversation"):
+                st.session_state.custom_assistant_messages = []
+                st.rerun()
+    
+    elif st.session_state.ai_assistant_choice == "Reliabot":
+        # Reliabot interface
         st.title("🔧 Reliabot - Reliability Expert Assistant")
         st.markdown("### Chat with Reliabot, your specialized reliability engineering assistant")
         
@@ -152,35 +256,14 @@ def main():
             st.session_state.reliabot_thread_id = None
             st.rerun()
     
+    # Main content area
+    if page == "🏠 Dashboard":
+        dashboard = Dashboard(db_manager)
+        dashboard.render()
+    
     elif page == "🏗️ Project Reliability Support":
         project_support = ProjectReliabilitySupport(db_manager, ai_assistant)
         project_support.render()
-    
-    elif page == "🤖 AI Assistant":
-        st.title("AI Assistant")
-        st.markdown("### Ask me anything about asset performance management")
-        
-        # Chat interface
-        if "messages" not in st.session_state:
-            st.session_state.messages = []
-            
-        # Display chat messages
-        for message in st.session_state.messages:
-            with st.chat_message(message["role"]):
-                st.markdown(message["content"])
-        
-        # Chat input
-        if prompt := st.chat_input("How can I help with your APM analysis?"):
-            st.session_state.messages.append({"role": "user", "content": prompt})
-            
-            with st.chat_message("user"):
-                st.markdown(prompt)
-                
-            with st.chat_message("assistant"):
-                with st.spinner("Analyzing..."):
-                    response = ai_assistant.process_query(prompt, db_manager)
-                    st.markdown(response)
-                    st.session_state.messages.append({"role": "assistant", "content": response})
     
     elif page == "⚠️ FMEA Generator":
         fmea_gen = EnhancedFMEAGenerator(db_manager, ai_assistant)
