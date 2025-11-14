@@ -506,6 +506,86 @@ Make sure to provide actual numeric values (1-10) for severity, occurrence, and 
         except Exception as e:
             return {"error": f"Error extracting FMEA data: {str(e)}", "data": None}
     
+    def extract_rcm_data_simple(self, thread_id: str) -> Dict[str, Any]:
+        """Extract RCM data from Reliabot conversation - simplified version"""
+        if not self.ai_enabled:
+            return {"error": "AI assistant not configured", "data": None}
+        
+        try:
+            # Create a run to extract RCM data
+            extraction_prompt = """
+Based on the uploaded document, extract RCM (Reliability-Centered Maintenance) analysis data in this EXACT format:
+
+EQUIPMENT: [Equipment name or tag]
+DESCRIPTION: [Brief equipment description]
+
+---RCM ITEM 1---
+System: [System name]
+Functions: [System functions description]
+Functional Failure: [How the function fails]
+Failure Mode: [Specific failure mode]
+Failure Cause: [Root cause]
+Failure Mechanism: [e.g., Fatigue, Corrosion, Wear, Erosion, Vibration]
+Unmitigated Probability: [A/B/C/D/E where A=Very High, B=High, C=Medium, D=Low, E=Very Low]
+Unmitigated Consequence: [1/2/3/4 where 1=Catastrophic, 2=Critical, 3=Marginal, 4=Negligible]
+Task: [Recommended maintenance task]
+Task Type: [Preventive Maintenance/Predictive Maintenance/Condition Monitoring/Inspection/Replacement/Redesign/Operational Change]
+Task Details: [Detailed task description]
+Task Frequency: [Daily/Weekly/Monthly/Quarterly/Semi-annually/Annually/On Condition]
+Mitigated Probability: [A/B/C/D/E - typically 1-2 levels better than unmitigated]
+Mitigated Consequence: [1/2/3/4 - typically same or 1 level better]
+Responsibility: [Who performs the task, e.g., Mechanical Team, Operations, I&E]
+
+---RCM ITEM 2---
+[Continue with same format]
+
+Extract ALL RCM-related information from the document. Number each item clearly. Use the exact field names shown above.
+"""
+            
+            run = self.client.beta.threads.runs.create(
+                thread_id=thread_id,
+                assistant_id=self.assistant_id,
+                additional_instructions=extraction_prompt
+            )
+            
+            # Wait for completion with timeout
+            import time
+            timeout = 60
+            start_time = time.time()
+            
+            while run.status in ['queued', 'in_progress'] and (time.time() - start_time) < timeout:
+                time.sleep(1)
+                run = self.client.beta.threads.runs.retrieve(thread_id=thread_id, run_id=run.id)
+            
+            if run.status == 'completed':
+                # Get ONLY messages from this specific run to avoid stale data
+                # Use desc order to get newest messages first (critical for long threads)
+                messages = self.client.beta.threads.messages.list(
+                    thread_id=thread_id,
+                    order='desc',  # Newest first - ensures we get the current run's response
+                    limit=50  # Increased limit to handle active threads
+                )
+                
+                # Find messages created by this run
+                for message in messages.data:
+                    if message.role == 'assistant' and message.run_id == run.id:
+                        # Extract text content
+                        for content in message.content:
+                            if hasattr(content, 'text'):
+                                text_content = content.text.value
+                                
+                                # Parse the text response
+                                parsed_data = self._parse_rcm_text_response(text_content)
+                                if parsed_data:
+                                    return {"error": None, "data": parsed_data.get("data"), "warnings": parsed_data.get("warnings", [])}
+                
+                return {"error": "Could not extract RCM data from response", "data": None}
+            else:
+                return {"error": f"Extraction failed: {run.status}", "data": None}
+                
+        except Exception as e:
+            return {"error": f"Error extracting RCM data: {str(e)}", "data": None}
+    
     def extract_fmea_data_simple(self, thread_id: str) -> Dict[str, Any]:
         """Simplified FMEA data extraction that reliably works with Reliabot"""
         if not self.reliabot_enabled or not thread_id:
@@ -584,6 +664,130 @@ Please provide at least 3-5 failure modes from the document."""
                 
         except Exception as e:
             return {"error": f"Error extracting FMEA data: {str(e)}", "data": None}
+    
+    def _parse_rcm_text_response(self, text: str) -> Dict[str, Any]:
+        """Parse structured text response into RCM data with robust error handling"""
+        import re
+        
+        result = {
+            "equipment_name": "",
+            "equipment_description": "",
+            "rcm_items": []
+        }
+        
+        warnings = []  # Collect warnings for user
+        
+        try:
+            # Extract equipment info
+            equipment_match = re.search(r'EQUIPMENT:\s*([^\n]+)', text, re.IGNORECASE)
+            if equipment_match:
+                result["equipment_name"] = equipment_match.group(1).strip()
+            
+            description_match = re.search(r'DESCRIPTION:\s*([^\n]+)', text, re.IGNORECASE)
+            if description_match:
+                result["equipment_description"] = description_match.group(1).strip()
+            
+            # Split into RCM items
+            item_pattern = r'---RCM ITEM \d+---(.+?)(?=---RCM ITEM \d+---|$)'
+            items = re.findall(item_pattern, text, re.DOTALL | re.IGNORECASE)
+            
+            for fm_text in items:
+                item = {}
+                
+                # Helper function to extract text fields
+                def extract_field(pattern, text, default="Not specified"):
+                    match = re.search(pattern, text, re.IGNORECASE)
+                    if match:
+                        value = match.group(1).strip()
+                        return value if value else default
+                    return default
+                
+                # Extract text fields
+                item['system'] = extract_field(r'System:\s*([^\n]+?)(?:\n\s*[A-Z][a-z]+:|\n\n|\Z)', fm_text)
+                item['functions'] = extract_field(r'Functions:\s*([^\n]+?)(?:\n\s*[A-Z][a-z]+:|\n\n|\Z)', fm_text)
+                item['functional_failure'] = extract_field(r'Functional Failure:\s*([^\n]+?)(?:\n\s*[A-Z][a-z]+:|\n\n|\Z)', fm_text)
+                item['failure_mode'] = extract_field(r'Failure Mode:\s*([^\n]+?)(?:\n\s*[A-Z][a-z]+:|\n\n|\Z)', fm_text)
+                item['failure_cause'] = extract_field(r'Failure Cause:\s*([^\n]+?)(?:\n\s*[A-Z][a-z]+:|\n\n|\Z)', fm_text)
+                item['failure_mechanism'] = extract_field(r'Failure Mechanism:\s*([^\n]+?)(?:\n\s*[A-Z][a-z]+:|\n\n|\Z)', fm_text, "General")
+                item['task'] = extract_field(r'Task:\s*([^\n]+?)(?:\n\s*[A-Z][a-z]+:|\n\n|\Z)', fm_text)
+                item['task_type'] = extract_field(r'Task Type:\s*([^\n]+?)(?:\n\s*[A-Z][a-z]+:|\n\n|\Z)', fm_text, "Preventive Maintenance")
+                item['task_details'] = extract_field(r'Task Details:\s*([^\n]+?)(?:\n\s*[A-Z][a-z]+:|\n\n|\Z)', fm_text, "See maintenance manual")
+                item['task_frequency'] = extract_field(r'Task Frequency:\s*([^\n]+?)(?:\n\s*[A-Z][a-z]+:|\n\n|\Z)', fm_text, "Quarterly")
+                item['responsibility'] = extract_field(r'Responsibility:\s*([^\n]+?)(?:\n\s*[A-Z][a-z]+:|\n\n|\Z)', fm_text, "Maintenance Team")
+                
+                # Extract probability levels (A-E)
+                def extract_probability(label, field_text):
+                    """Extract probability rating (A-E) with validation"""
+                    pattern = f'{label}:\\s*([A-E])'
+                    match = re.search(pattern, field_text, re.IGNORECASE)
+                    if match:
+                        return match.group(1).upper()
+                    else:
+                        # Try text descriptions
+                        if re.search(f'{label}:.*very high', field_text, re.IGNORECASE):
+                            return 'A'
+                        elif re.search(f'{label}:.*high', field_text, re.IGNORECASE):
+                            return 'B'
+                        elif re.search(f'{label}:.*medium', field_text, re.IGNORECASE):
+                            return 'C'
+                        elif re.search(f'{label}:.*low', field_text, re.IGNORECASE):
+                            return 'D'
+                        elif re.search(f'{label}:.*very low', field_text, re.IGNORECASE):
+                            return 'E'
+                        
+                        warning_msg = f"{label} not found, using default: C (Medium)"
+                        warnings.append(warning_msg)
+                        return 'C'
+                
+                # Extract consequence levels (1-4)
+                def extract_consequence(label, field_text):
+                    """Extract consequence rating (1-4) with validation"""
+                    pattern = f'{label}:\\s*(\\d+)'
+                    match = re.search(pattern, field_text, re.IGNORECASE)
+                    if match:
+                        value = int(match.group(1))
+                        if 1 <= value <= 4:
+                            return value
+                        else:
+                            warning_msg = f"{label} out of range (1-4): {value}, using 3"
+                            warnings.append(warning_msg)
+                            return 3
+                    else:
+                        # Try text descriptions
+                        if re.search(f'{label}:.*catastrophic', field_text, re.IGNORECASE):
+                            return 1
+                        elif re.search(f'{label}:.*critical', field_text, re.IGNORECASE):
+                            return 2
+                        elif re.search(f'{label}:.*marginal', field_text, re.IGNORECASE):
+                            return 3
+                        elif re.search(f'{label}:.*negligible', field_text, re.IGNORECASE):
+                            return 4
+                        
+                        warning_msg = f"{label} not found, using default: 3 (Marginal)"
+                        warnings.append(warning_msg)
+                        return 3
+                
+                item['unmitigated_probability'] = extract_probability('Unmitigated Probability', fm_text)
+                item['unmitigated_consequence'] = extract_consequence('Unmitigated Consequence', fm_text)
+                item['mitigated_probability'] = extract_probability('Mitigated Probability', fm_text)
+                item['mitigated_consequence'] = extract_consequence('Mitigated Consequence', fm_text)
+                
+                # Only add if we have minimum required data
+                if item.get('failure_mode') and item['failure_mode'] != "Not specified":
+                    result["rcm_items"].append(item)
+            
+            # Return result only if we found valid items
+            if result["rcm_items"]:
+                return {"data": result, "warnings": warnings}
+            else:
+                print("Warning: No valid RCM items found in response")
+                return None
+            
+        except Exception as e:
+            print(f"Error parsing RCM text: {e}")
+            import traceback
+            traceback.print_exc()
+            return None
     
     def _parse_fmea_text_response(self, text: str) -> Dict[str, Any]:
         """Parse structured text response into FMEA data with robust error handling"""

@@ -79,6 +79,108 @@ class RCMGenerator:
         """Collect primary RCM analysis details"""
         st.markdown("### 📋 Step 1: RCM Analysis Details")
         
+        # Check for auto-fill data from Reliabot
+        if "autofill_payloads" in st.session_state and "rcm" in st.session_state.autofill_payloads:
+            autofill_data = st.session_state.autofill_payloads["rcm"]
+            data = autofill_data.get("data", {})
+            warnings = autofill_data.get("warnings", [])
+            
+            st.info(f"🤖 **Reliabot Auto-fill Ready**: {len(data.get('rcm_items', []))} RCM items extracted from uploaded document")
+            
+            # Show warnings if any
+            if warnings:
+                with st.expander(f"⚠️ {len(warnings)} Warnings"):
+                    for warning in warnings:
+                        st.caption(f"• {warning}")
+            
+            col1, col2 = st.columns(2)
+            with col1:
+                if st.button("✅ Apply Auto-fill", key="apply_rcm_autofill", use_container_width=True, type="primary"):
+                    # Apply the auto-filled data
+                    st.session_state.rcm_primary_details = {
+                        'title': data.get('equipment_name', 'RCM Analysis'),
+                        'plant': "From document",
+                        'functional_location': "From document",
+                        'equipment_tag': data.get('equipment_name', 'Equipment-001'),
+                        'equipment_class': "Centrifugal pump",  # Default, user can change
+                        'system_description': data.get('equipment_description', ''),
+                        'production_loss_per_day': 0.0,
+                        'analyst_name': st.session_state.get('user_name', 'Analyst'),
+                        'analysis_date': datetime.now().isoformat()
+                    }
+                    
+                    # Apply RCM items with calculated values
+                    PROBABILITY_SCALE = {
+                        'A': 0.3, 'B': 0.03, 'C': 0.003, 'D': 0.0003, 'E': 0.00003
+                    }
+                    
+                    rcm_items = []
+                    for item in data.get('rcm_items', []):
+                        # Calculate probability values
+                        unmit_prob = item.get('unmitigated_probability', 'C')
+                        unmit_prob_val = PROBABILITY_SCALE.get(unmit_prob, 0.003)
+                        
+                        mit_prob = item.get('mitigated_probability', 'D')
+                        mit_prob_val = PROBABILITY_SCALE.get(mit_prob, 0.0003)
+                        
+                        # Calculate consequence values (simple defaults)
+                        unmit_cons = item.get('unmitigated_consequence', 3)
+                        unmit_cons_val = 1000000.0  # $1M default
+                        
+                        mit_cons = item.get('mitigated_consequence', 3)
+                        mit_cons_val = 500000.0  # $500K default
+                        
+                        # Calculate effects
+                        unmit_effect = unmit_prob_val * unmit_cons_val
+                        mit_effect = mit_prob_val * mit_cons_val
+                        
+                        # Calculate BCR
+                        task_cost = 10000.0  # $10K default
+                        bcr = (unmit_effect - mit_effect) / task_cost if task_cost > 0 else 0
+                        
+                        rcm_items.append({
+                            'system': item.get('system', 'System'),
+                            'functions': item.get('functions', 'Functions'),
+                            'functional_failure': item.get('functional_failure', 'Failure'),
+                            'failure_mode': item.get('failure_mode', 'Failure Mode'),
+                            'failure_cause': item.get('failure_cause', 'Cause'),
+                            'failure_mechanism': item.get('failure_mechanism', 'General'),
+                            'unmitigated_probability': unmit_prob,
+                            'unmitigated_probability_value': unmit_prob_val,
+                            'unmitigated_consequence': unmit_cons,
+                            'unmitigated_consequence_value': unmit_cons_val,
+                            'failure_effect': unmit_effect,
+                            'task': item.get('task', 'Maintenance Task'),
+                            'task_type': item.get('task_type', 'Preventive Maintenance'),
+                            'task_cost': task_cost,
+                            'task_details': item.get('task_details', 'See manual'),
+                            'task_frequency': item.get('task_frequency', 'Quarterly'),
+                            'mitigated_probability': mit_prob,
+                            'mitigated_probability_value': mit_prob_val,
+                            'mitigated_consequence': mit_cons,
+                            'mitigated_consequence_value': mit_cons_val,
+                            'mitigated_effect': mit_effect,
+                            'bcr': bcr,
+                            'responsibility': item.get('responsibility', 'Maintenance Team')
+                        })
+                    
+                    st.session_state.rcm_items = rcm_items
+                    st.session_state.rcm_mode = 'manual'
+                    
+                    # Clear the auto-fill payload
+                    del st.session_state.autofill_payloads["rcm"]
+                    
+                    st.success(f"✅ Applied auto-fill! {len(rcm_items)} RCM items loaded.")
+                    st.rerun()
+            
+            with col2:
+                if st.button("❌ Discard", key="discard_rcm_autofill", use_container_width=True):
+                    del st.session_state.autofill_payloads["rcm"]
+                    st.success("Auto-fill data discarded")
+                    st.rerun()
+            
+            st.markdown("---")
+        
         with st.form("rcm_primary_details_form"):
             col1, col2 = st.columns(2)
             
