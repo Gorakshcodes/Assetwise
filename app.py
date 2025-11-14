@@ -158,86 +158,87 @@ def main():
                                 st.success("✅ File uploaded successfully!")
                                 st.rerun()
             
-            # Show uploaded files and auto-fill options
-            if st.session_state.reliabot_uploads:
-                st.caption(f"📁 {len(st.session_state.reliabot_uploads)} file(s) uploaded")
-                
-                # Auto-fill buttons
-                st.markdown("**Quick Actions:**")
-                col1, col2 = st.columns(2)
-                
-                with col1:
-                    if st.button("📋 Auto-fill FMEA", key="autofill_fmea_btn", use_container_width=True):
-                        if st.session_state.reliabot_thread_id:
-                            with st.spinner("🤖 Extracting FMEA data..."):
-                                result = ai_assistant.extract_fmea_data_simple(st.session_state.reliabot_thread_id)
+                # Show uploaded files list inside expander
+                if st.session_state.reliabot_uploads:
+                    st.caption(f"📁 {len(st.session_state.reliabot_uploads)} file(s) uploaded")
+        
+        # Auto-fill buttons - ALWAYS VISIBLE when files uploaded (outside expander)
+        if st.session_state.reliabot_uploads:
+            st.markdown("**Quick Actions:**")
+            col1, col2 = st.columns(2)
+            
+            with col1:
+                if st.button("📋 Auto-fill FMEA", key="autofill_fmea_btn", use_container_width=True):
+                    if st.session_state.reliabot_thread_id:
+                        with st.spinner("🤖 Extracting FMEA data..."):
+                            result = ai_assistant.extract_fmea_data_simple(st.session_state.reliabot_thread_id)
+                            
+                            if result.get("error"):
+                                st.error(f"❌ {result['error']}")
+                            elif result.get("data"):
+                                from datetime import datetime
+                                st.session_state.autofill_payloads["fmea"] = {
+                                    "data": result["data"],
+                                    "timestamp": datetime.now().isoformat(),
+                                    "source": "Reliabot auto-fill",
+                                    "warnings": result.get("warnings", [])
+                                }
+                                st.success("✅ FMEA data ready! Navigate to FMEA Generator.")
                                 
-                                if result.get("error"):
-                                    st.error(f"❌ {result['error']}")
-                                elif result.get("data"):
-                                    from datetime import datetime
-                                    st.session_state.autofill_payloads["fmea"] = {
-                                        "data": result["data"],
-                                        "timestamp": datetime.now().isoformat(),
-                                        "source": "Reliabot auto-fill",
-                                        "warnings": result.get("warnings", [])
-                                    }
-                                    st.success("✅ FMEA data ready! Navigate to FMEA Generator.")
-                                    
-                                    # Show warnings if any
-                                    if result.get("warnings"):
-                                        st.warning(f"⚠️ {len(result['warnings'])} warnings during extraction. Review data before applying.")
-                                        with st.expander("View Warnings"):
-                                            for warning in result["warnings"]:
-                                                st.caption(f"• {warning}")
-                                    
-                                    # Add confirmation to chat
-                                    st.session_state.reliabot_messages.append({
-                                        "role": "assistant",
-                                        "content": "✅ I've extracted FMEA data from the uploaded document! Go to **FMEA Generator** to see the auto-filled form."
-                                    })
-                                    st.rerun()
-                        else:
-                            st.warning("⚠️ Please upload a file first")
-                
-                with col2:
-                    if st.button("🔧 Auto-fill RCM", key="autofill_rcm_btn", use_container_width=True):
-                        if st.session_state.reliabot_thread_id:
-                            with st.spinner("🤖 Extracting RCM data..."):
-                                result = ai_assistant.extract_rcm_data_simple(st.session_state.reliabot_thread_id)
+                                # Show warnings if any
+                                if result.get("warnings"):
+                                    st.warning(f"⚠️ {len(result['warnings'])} warnings during extraction. Review data before applying.")
+                                    with st.expander("View Warnings"):
+                                        for warning in result["warnings"]:
+                                            st.caption(f"• {warning}")
                                 
-                                if result.get("error"):
-                                    st.error(f"❌ {result['error']}")
-                                elif result.get("data"):
-                                    from datetime import datetime
-                                    st.session_state.autofill_payloads["rcm"] = {
-                                        "data": result["data"],
-                                        "timestamp": datetime.now().isoformat(),
-                                        "source": "Reliabot auto-fill",
-                                        "warnings": result.get("warnings", [])
-                                    }
-                                    st.success("✅ RCM data ready! Navigate to RCM Generator.")
-                                    
-                                    # Show warnings if any
-                                    if result.get("warnings"):
-                                        st.warning(f"⚠️ {len(result['warnings'])} warnings during extraction. Review data before applying.")
-                                        with st.expander("View Warnings"):
-                                            for warning in result["warnings"]:
-                                                st.caption(f"• {warning}")
-                                    
-                                    # Add confirmation to chat
-                                    st.session_state.reliabot_messages.append({
-                                        "role": "assistant",
-                                        "content": "✅ I've extracted RCM data from the uploaded document! Go to **RCM Generator** to see the auto-filled form."
-                                    })
-                                    st.rerun()
-                        else:
-                            st.warning("⚠️ Please upload a file first")
+                                # Add confirmation to chat
+                                st.session_state.reliabot_messages.append({
+                                    "role": "assistant",
+                                    "content": "✅ I've extracted FMEA data from the uploaded document! Go to **FMEA Generator** to see the auto-filled form."
+                                })
+                                st.rerun()
+                    else:
+                        st.warning("⚠️ Please upload a file first")
                 
-                # Clear uploads button
-                if st.button("🗑️ Clear Uploads", key="clear_uploads_btn", use_container_width=True):
-                    st.session_state.reliabot_uploads = []
-                    st.rerun()
+            with col2:
+                if st.button("🔧 Auto-fill RCM", key="autofill_rcm_btn", use_container_width=True):
+                    if st.session_state.reliabot_thread_id:
+                        with st.spinner("🤖 Extracting RCM data..."):
+                            result = ai_assistant.extract_rcm_data_simple(st.session_state.reliabot_thread_id)
+                            
+                            if result.get("error"):
+                                st.error(f"❌ {result['error']}")
+                            elif result.get("data"):
+                                from datetime import datetime
+                                st.session_state.autofill_payloads["rcm"] = {
+                                    "data": result["data"],
+                                    "timestamp": datetime.now().isoformat(),
+                                    "source": "Reliabot auto-fill",
+                                    "warnings": result.get("warnings", [])
+                                }
+                                st.success("✅ RCM data ready! Navigate to RCM Generator.")
+                                
+                                # Show warnings if any
+                                if result.get("warnings"):
+                                    st.warning(f"⚠️ {len(result['warnings'])} warnings during extraction. Review data before applying.")
+                                    with st.expander("View Warnings"):
+                                        for warning in result["warnings"]:
+                                            st.caption(f"• {warning}")
+                                
+                                # Add confirmation to chat
+                                st.session_state.reliabot_messages.append({
+                                    "role": "assistant",
+                                    "content": "✅ I've extracted RCM data from the uploaded document! Go to **RCM Generator** to see the auto-filled form."
+                                })
+                                st.rerun()
+                    else:
+                        st.warning("⚠️ Please upload a file first")
+            
+            # Clear uploads button
+            if st.button("🗑️ Clear Uploads", key="clear_uploads_btn", use_container_width=True):
+                st.session_state.reliabot_uploads = []
+                st.rerun()
         
         # Display chat messages in sidebar
         chat_container = st.container(height=400)
