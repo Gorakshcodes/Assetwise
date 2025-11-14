@@ -192,6 +192,64 @@ class AIAssistant:
                 if content:
                     st.markdown(content)
     
+    def _parse_autofill_payload(self, response_text: str) -> Dict[str, Any]:
+        """Parse AUTO_FILL_PAYLOAD from Reliabot response
+        
+        Returns:
+            dict with keys:
+                - human_text: The conversational part without payload
+                - payload: Parsed JSON dict if found, None otherwise
+        """
+        import json
+        import re
+        
+        payload_pattern = r'<<<AUTO_FILL_PAYLOAD>>>(.*?)<<<END_AUTO_FILL_PAYLOAD>>>'
+        match = re.search(payload_pattern, response_text, re.DOTALL)
+        
+        if match:
+            # Extract JSON payload
+            json_str = match.group(1).strip()
+            
+            # Remove payload section from human text, preserve everything before AND after it
+            # This keeps the proposal question whether it's before or after the payload
+            text_before = response_text[:match.start()].rstrip()
+            text_after = response_text[match.end():].lstrip()
+            
+            # Combine with newline if both parts exist
+            if text_before and text_after:
+                human_text = f"{text_before}\n\n{text_after}"
+            else:
+                human_text = text_before or text_after
+            
+            try:
+                # Parse JSON
+                payload = json.loads(json_str)
+                
+                # Validate payload has required fields
+                if payload.get("form_type") in ["fmea", "rcm"]:
+                    return {
+                        "human_text": human_text,
+                        "payload": payload
+                    }
+                else:
+                    print(f"Warning: Invalid form_type in payload: {payload.get('form_type')}")
+                    return {
+                        "human_text": human_text,
+                        "payload": None
+                    }
+            except json.JSONDecodeError as e:
+                print(f"Warning: Failed to parse AUTO_FILL_PAYLOAD JSON: {e}")
+                return {
+                    "human_text": human_text,
+                    "payload": None
+                }
+        else:
+            # No payload found - normal response
+            return {
+                "human_text": response_text,
+                "payload": None
+            }
+    
     def chat_with_reliabot(self, user_message: str, thread_id: str = "") -> Dict[str, Any]:
         """Chat with Reliabot assistant using OpenAI Assistants API"""
         if not self.reliabot_enabled:
@@ -238,14 +296,87 @@ You can guide users through the APM-AI Platform which includes these modules:
 - Reports & Analytics: Generate reports and visualizations
 
 INTELLIGENT FORM FILLING:
-You have the ability to help users fill forms intelligently:
-- When users ask you to "fill this form", "populate the data", "complete this form", or similar requests
-- Analyze uploaded documents to extract relevant data for the form they're viewing
-- Present the data you found and ask permission: "I found these details: [list]. Would you like me to fill the form with this data? Reply 'Yes, fill it' to proceed."
-- After user confirms, you'll trigger the auto-fill process
-- Support FMEA forms (equipment, failure modes, severity, occurrence, detection)
-- Support RCM forms (systems, functions, failure modes, probability, consequences, maintenance tasks)
-- Be conversational and helpful - guide users through the process
+You have the ability to help users fill forms intelligently. When users ask to "fill this form", "populate the data", or similar:
+
+1. **Analyze Documents**: Extract relevant data from uploaded files for the specific form type
+2. **Package Your Response**: Your response must include BOTH parts below:
+   
+   PART A - Human-Readable Proposal (conversational summary):
+   - Summarize what you found (equipment, number of items, key details)
+   - Ask permission: "Would you like me to fill the form with this data? Reply 'Yes, fill it' to proceed."
+   
+   PART B - Machine-Readable Payload (structured JSON):
+   - MUST be placed IMMEDIATELY AFTER the confirmation question
+   - Use delimiters: <<<AUTO_FILL_PAYLOAD>>> and <<<END_AUTO_FILL_PAYLOAD>>>
+   - Write minified JSON (no formatting, no markdown code blocks, no backticks)
+   - CRITICAL: NO text after the closing delimiter - payload must be the last thing in your response
+   - Only include when making a fill proposal, NOT in normal chat
+
+**JSON Schema for FMEA:**
+{
+  "form_type": "fmea",
+  "equipment_name": "string",
+  "equipment_description": "string",
+  "fmea_items": [
+    {
+      "failure_mode": "string (required)",
+      "cause": "string (required)",
+      "effect": "string (required)",
+      "severity": number (1-10, required),
+      "occurrence": number (1-10, required),
+      "detection": number (1-10, required),
+      "current_controls": "string",
+      "recommended_actions": "string"
+    }
+  ]
+}
+
+**JSON Schema for RCM:**
+{
+  "form_type": "rcm",
+  "equipment_name": "string",
+  "equipment_description": "string",
+  "rcm_items": [
+    {
+      "system": "string",
+      "functions": "string",
+      "functional_failure": "string",
+      "failure_mode": "string (required)",
+      "failure_cause": "string",
+      "failure_mechanism": "string",
+      "unmitigated_probability": "A-E (required)",
+      "unmitigated_consequence": 1-4 (required),
+      "mitigated_probability": "A-E (required)",
+      "mitigated_consequence": 1-4 (required),
+      "task": "string",
+      "task_type": "string",
+      "task_details": "string",
+      "task_frequency": "string",
+      "responsibility": "string"
+    }
+  ]
+}
+
+**Example Response Format:**
+```
+I've analyzed the uploaded document and found failure mode data for a centrifugal pump. Here's what I extracted:
+
+- Equipment: Centrifugal Pump CP-101
+- 3 failure modes identified
+- Severity ratings range from 6-9
+
+Would you like me to fill the FMEA form with this data? Reply 'Yes, fill it' to proceed.
+
+<<<AUTO_FILL_PAYLOAD>>>
+{"form_type":"fmea","equipment_name":"Centrifugal Pump CP-101","equipment_description":"Process pump for cooling water","fmea_items":[{"failure_mode":"Bearing failure","cause":"Insufficient lubrication","effect":"Pump shutdown","severity":8,"occurrence":6,"detection":4,"current_controls":"Vibration monitoring","recommended_actions":"Implement oil analysis program"}]}
+<<<END_AUTO_FILL_PAYLOAD>>>
+```
+
+**Important:**
+- Infer missing ratings based on failure descriptions (use engineering judgment)
+- Include at least 3-5 items when possible
+- Keep JSON minified (one line, no spaces, no formatting)
+- Never wrap JSON in markdown code blocks
 
 If a user is stuck or needs help navigating the platform, guide them to the appropriate module.
 
@@ -297,8 +428,13 @@ Answer the user's question following these guidelines.
                         content = message.content[0].text.value if message.content else "No response"
                         # Clean up the response by removing reference citations
                         cleaned_content = self._clean_reliabot_response(content)
+                        
+                        # Parse for AUTO_FILL_PAYLOAD
+                        parsed_response = self._parse_autofill_payload(cleaned_content)
+                        
                         return {
-                            "response": cleaned_content,
+                            "response": parsed_response["human_text"],
+                            "autofill_payload": parsed_response.get("payload"),
                             "thread_id": thread.id,
                             "error": None
                         }

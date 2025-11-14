@@ -97,6 +97,8 @@ def main():
         st.session_state.reliabot_uploads = []
     if "autofill_payloads" not in st.session_state:
         st.session_state.autofill_payloads = {}
+    if "pending_autofill" not in st.session_state:
+        st.session_state.pending_autofill = None  # Stores {form_type, payload, timestamp}
     
     # Show status
     with st.sidebar:
@@ -150,6 +152,10 @@ def main():
                                 # Update thread ID if new one was created
                                 if result.get("thread_id"):
                                     st.session_state.reliabot_thread_id = result["thread_id"]
+                                
+                                # Clear pending autofill on new upload
+                                st.session_state.pending_autofill = None
+                                st.session_state.pending_fill_proposal = False
                                 
                                 # Add system message to chat
                                 upload_msg = f"📎 Uploaded: **{uploaded_file.name}**"
@@ -241,6 +247,8 @@ def main():
             # Clear uploads button
             if st.button("🗑️ Clear Uploads", key="clear_uploads_btn", use_container_width=True):
                 st.session_state.reliabot_uploads = []
+                st.session_state.pending_autofill = None
+                st.session_state.pending_fill_proposal = False
                 st.rerun()
         
         # Display chat messages in sidebar
@@ -341,11 +349,45 @@ def main():
             current_page = st.session_state.get("current_page", "")
             
             if is_confirmation and st.session_state.reliabot_thread_id and current_page:
-                # User confirmed - trigger auto-fill immediately
+                # User confirmed - use cached payload if available
                 # Clear the proposal flag since user responded
                 st.session_state.pending_fill_proposal = False
                 
-                if ai_assistant.reliabot_enabled:
+                # Check for cached pending_autofill payload
+                pending = st.session_state.get("pending_autofill")
+                
+                if pending and pending.get("payload"):
+                    # Use cached payload - NO re-extraction needed!
+                    from datetime import datetime
+                    form_type = pending.get("form_type")
+                    payload_data = pending.get("payload")
+                    
+                    # Use payload AS-IS (don't rebuild to avoid dropping fields)
+                    if form_type == "fmea":
+                        st.session_state.autofill_payloads["fmea"] = {
+                            "data": payload_data,  # Use complete payload structure
+                            "timestamp": datetime.now().isoformat(),
+                            "source": "Reliabot conversational fill",
+                            "warnings": []
+                        }
+                        confirm_msg = "✅ Done! I've prepared the FMEA data. Navigate to FMEA Generator to see the auto-fill banner."
+                        st.session_state.reliabot_messages.append({"role": "assistant", "content": confirm_msg})
+                        
+                    elif form_type == "rcm":
+                        st.session_state.autofill_payloads["rcm"] = {
+                            "data": payload_data,  # Use complete payload structure
+                            "timestamp": datetime.now().isoformat(),
+                            "source": "Reliabot conversational fill",
+                            "warnings": []
+                        }
+                        confirm_msg = "✅ Done! I've prepared the RCM data. Navigate to RCM Generator to see the auto-fill banner."
+                        st.session_state.reliabot_messages.append({"role": "assistant", "content": confirm_msg})
+                    
+                    # Clear pending payload after using it
+                    st.session_state.pending_autofill = None
+                    
+                elif ai_assistant.reliabot_enabled:
+                    # Fallback: No cached payload - use legacy extraction
                     if "FMEA" in current_page:
                         with st.spinner("🤖 Extracting FMEA data..."):
                             fill_result = ai_assistant.extract_fmea_data_simple(st.session_state.reliabot_thread_id)
@@ -354,10 +396,10 @@ def main():
                                 st.session_state.autofill_payloads["fmea"] = {
                                     "data": fill_result["data"],
                                     "timestamp": datetime.now().isoformat(),
-                                    "source": "Reliabot conversational fill",
+                                    "source": "Reliabot legacy extraction",
                                     "warnings": fill_result.get("warnings", [])
                                 }
-                                confirm_msg = "✅ Done! I've prepared the FMEA data. The form will show an auto-fill banner when you navigate to the FMEA Generator page."
+                                confirm_msg = "✅ Done! I've prepared the FMEA data. Navigate to FMEA Generator."
                                 st.session_state.reliabot_messages.append({"role": "assistant", "content": confirm_msg})
                     
                     elif "RCM" in current_page:
@@ -368,30 +410,17 @@ def main():
                                 st.session_state.autofill_payloads["rcm"] = {
                                     "data": fill_result["data"],
                                     "timestamp": datetime.now().isoformat(),
-                                    "source": "Reliabot conversational fill",
+                                    "source": "Reliabot legacy extraction",
                                     "warnings": fill_result.get("warnings", [])
                                 }
-                                confirm_msg = "✅ Done! I've prepared the RCM data. The form will show an auto-fill banner when you view it."
+                                confirm_msg = "✅ Done! I've prepared the RCM data. Navigate to RCM Generator."
                                 st.session_state.reliabot_messages.append({"role": "assistant", "content": confirm_msg})
-                    else:
-                        # Not on a supported form page - send to Reliabot as normal conversation
-                        result = ai_assistant.chat_with_reliabot(
-                            prompt, 
-                            st.session_state.reliabot_thread_id if st.session_state.reliabot_thread_id else ""
-                        )
-                        if not result["error"]:
-                            response = result["response"]
-                            st.session_state.reliabot_thread_id = result["thread_id"]
-                            st.session_state.reliabot_messages.append({"role": "assistant", "content": response})
                 else:
                     response = "❌ Reliabot is offline. Please check the API connection."
                     st.session_state.reliabot_messages.append({"role": "assistant", "content": response})
             
             else:
-                # Not a confirmation - clear proposal flag if user is asking something else
-                st.session_state.pending_fill_proposal = False
-                
-                # Check if it's a fill request
+                # Not a confirmation - get response from Reliabot first
                 fill_keywords = ["fill this", "populate", "complete this", "auto-fill", "autofill", "fill out"]
                 is_fill_command = any(keyword in prompt.lower() for keyword in fill_keywords)
                 
@@ -424,13 +453,43 @@ If no relevant data is available, politely explain what information you need.
                         if result["error"]:
                             response = f"❌ Error: {result['error']}"
                             st.session_state.reliabot_messages.append({"role": "assistant", "content": response})
+                            # Clear flags on error
+                            st.session_state.pending_fill_proposal = False
+                            st.session_state.pending_autofill = None
                         else:
                             response = result["response"]
                             st.session_state.reliabot_thread_id = result["thread_id"]
                             st.session_state.reliabot_messages.append({"role": "assistant", "content": response})
+                            
+                            # Check for autofill_payload from Reliabot
+                            if result.get("autofill_payload"):
+                                from datetime import datetime
+                                payload = result["autofill_payload"]
+                                form_type = payload.get("form_type")
+                                
+                                # Store pending autofill data
+                                st.session_state.pending_autofill = {
+                                    "form_type": form_type,
+                                    "payload": payload,
+                                    "timestamp": datetime.now().isoformat()
+                                }
+                                
+                                # Set proposal flag to enable confirmation flow
+                                st.session_state.pending_fill_proposal = True
+                                
+                                print(f"✅ Stored pending autofill payload for {form_type}")
+                            else:
+                                # No payload from Reliabot - clear flags if not a fill request
+                                # (Keep flags if it's a fill request, in case they try again)
+                                if not is_fill_command:
+                                    st.session_state.pending_fill_proposal = False
+                                    st.session_state.pending_autofill = None
                 else:
                     response = "❌ Reliabot is offline. Please check the API connection."
                     st.session_state.reliabot_messages.append({"role": "assistant", "content": response})
+                    # Clear flags if offline
+                    st.session_state.pending_fill_proposal = False
+                    st.session_state.pending_autofill = None
             
             st.rerun()
         
