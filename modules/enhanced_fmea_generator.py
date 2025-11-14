@@ -119,20 +119,58 @@ class EnhancedFMEAGenerator:
     def _apply_autofill_data(self, data: Dict[str, Any]):
         """Apply auto-fill data from Reliabot to FMEA form"""
         try:
-            # Extract primary details if available
+            # Map payload fields to form fields (overwrite existing values including empty strings)
+            # Equipment details from payload
             if 'equipment_name' in data:
-                st.session_state.fmea_primary_details['equipment_tag'] = data.get('equipment_name', '')
-            if 'equipment_description' in data:
-                st.session_state.fmea_primary_details['equipment_description'] = data.get('equipment_description', '')
+                st.session_state.fmea_primary_details['equipment_tag'] = data['equipment_name']
+                # Also use equipment_name for FMEA title if not provided
+                if 'fmea_title' not in data:
+                    st.session_state.fmea_primary_details['fmea_title'] = f"FMEA - {data['equipment_name']}"
             
-            # Set default values for required fields if not provided
-            if 'plant' not in st.session_state.fmea_primary_details:
+            if 'equipment_description' in data:
+                st.session_state.fmea_primary_details['equipment_description'] = data['equipment_description']
+            
+            if 'fmea_title' in data:
+                st.session_state.fmea_primary_details['fmea_title'] = data['fmea_title']
+            
+            # Set smart defaults for required fields (ALWAYS overwrite empty values)
+            # Plant: default if not provided or empty
+            if not st.session_state.fmea_primary_details.get('plant', '').strip():
                 st.session_state.fmea_primary_details['plant'] = 'Auto-filled from Reliabot'
-            if 'functional_location' not in st.session_state.fmea_primary_details:
-                st.session_state.fmea_primary_details['functional_location'] = 'Auto-filled'
-            if 'analyst_name' not in st.session_state.fmea_primary_details:
+            
+            # Functional Location: default if not provided or empty
+            if not st.session_state.fmea_primary_details.get('functional_location', '').strip():
+                st.session_state.fmea_primary_details['functional_location'] = 'To be determined'
+            
+            # Equipment Class: infer from equipment name if possible
+            # Valid options: ["", "Centrifugal pump", "Motor", "Compressor", "Turbine", "Transmitter"]
+            if 'equipment_name' in data and not st.session_state.fmea_primary_details.get('equipment_class'):
+                equipment_lower = data['equipment_name'].lower()
+                if 'pump' in equipment_lower and 'centrifugal' in equipment_lower:
+                    st.session_state.fmea_primary_details['equipment_class'] = 'Centrifugal pump'
+                elif 'pump' in equipment_lower:
+                    st.session_state.fmea_primary_details['equipment_class'] = 'Centrifugal pump'
+                elif 'motor' in equipment_lower:
+                    st.session_state.fmea_primary_details['equipment_class'] = 'Motor'
+                elif 'compressor' in equipment_lower:
+                    st.session_state.fmea_primary_details['equipment_class'] = 'Compressor'
+                elif 'turbine' in equipment_lower:
+                    st.session_state.fmea_primary_details['equipment_class'] = 'Turbine'
+                elif 'transmitter' in equipment_lower:
+                    st.session_state.fmea_primary_details['equipment_class'] = 'Transmitter'
+                else:
+                    # Default to Centrifugal pump if unclear
+                    st.session_state.fmea_primary_details['equipment_class'] = 'Centrifugal pump'
+            
+            # Production loss: default value
+            if not st.session_state.fmea_primary_details.get('production_loss'):
+                st.session_state.fmea_primary_details['production_loss'] = 1000
+            
+            # Analyst details: default if not provided or empty
+            if not st.session_state.fmea_primary_details.get('analyst_name', '').strip():
                 st.session_state.fmea_primary_details['analyst_name'] = 'Reliabot Assistant'
-            if 'analysis_date' not in st.session_state.fmea_primary_details:
+            
+            if not st.session_state.fmea_primary_details.get('analysis_date'):
                 st.session_state.fmea_primary_details['analysis_date'] = datetime.now().strftime('%Y-%m-%d')
             
             # Extract FMEA items
@@ -157,6 +195,9 @@ class EnhancedFMEAGenerator:
             
             # Set mode to manual for review
             st.session_state.fmea_mode = 'manual'
+            
+            # Trigger rerun to refresh form with new values
+            st.rerun()
             
         except Exception as e:
             st.error(f"Error applying auto-fill data: {str(e)}")
