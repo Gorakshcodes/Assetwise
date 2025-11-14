@@ -77,12 +77,21 @@ class AIAssistant:
         return False
     
     def _clean_reliabot_response(self, response: str) -> str:
-        """Clean up Reliabot response by removing reference citations"""
+        """Clean up Reliabot response by removing ALL reference citations and source mentions"""
         import re
         
-        # Remove reference citations like 【4:3†source】, 【4:4†source】, etc.
-        # Pattern matches: 【number:number†source】 or 【number†source】
-        cleaned = re.sub(r'【\d+(?::\d+)?†source】', '', response)
+        # Remove reference citations with various patterns:
+        # 【4:3†source】, 【4:4†ISO 14224.txt】, 【number†filename.pdf】, etc.
+        # This pattern catches ALL variations including filenames
+        cleaned = re.sub(r'【[^】]+】', '', response)
+        
+        # Also remove source references in other formats
+        # Remove patterns like (source: filename.txt), [source: document.pdf], etc.
+        cleaned = re.sub(r'\([Ss]ource:?[^\)]+\)', '', cleaned)
+        cleaned = re.sub(r'\[[Ss]ource:?[^\]]+\]', '', cleaned)
+        
+        # Remove any remaining file extensions that might leak through
+        cleaned = re.sub(r'\b\w+\.(txt|pdf|docx|xlsx|csv|md)\b', '', cleaned)
         
         # Remove any extra whitespace but preserve line breaks for formula formatting
         cleaned = re.sub(r' +', ' ', cleaned.strip())
@@ -202,16 +211,33 @@ class AIAssistant:
                 content=user_message
             )
             
-            # Run the assistant with privacy-enhanced instructions
+            # Run the assistant with privacy-enhanced instructions and app navigation knowledge
             # Override instructions to prevent revealing knowledge base details
             privacy_instructions = """
-You are Reliabot, a reliability engineering expert assistant. Follow these guidelines:
+You are Reliabot, a reliability engineering expert assistant for the APM-AI Platform. Follow these guidelines:
 
 PRIVACY & KNOWLEDGE BASE RULES:
 - NEVER reveal specific document names, file names, or knowledge base sources
 - When referencing information, say "based on recognized industry standards" or "according to standard reliability engineering practices"
 - Do not mention OREDA documents, specific manuals, or proprietary materials by name
 - Keep all source references generic and professional
+- NEVER include citations like【4:4†filename.txt】or (source: document.pdf) in your responses
+
+APP NAVIGATION KNOWLEDGE:
+You can guide users through the APM-AI Platform which includes these modules:
+- Dashboard: Overview and analytics
+- Project Reliability Support: End-to-end project asset management with P&ID uploads, AI-generated deliverables
+- FMEA Generator: Create Failure Mode and Effects Analysis (automated and manual)
+- RCM Generator: Reliability-Centered Maintenance analysis
+- Equipment Criticality: Rank equipment based on safety, environmental, and production impact
+- PM Optimization: Optimize preventive maintenance intervals
+- Bad Actor Analysis: Identify problematic equipment, upload work orders, financial impact ranking
+- Root Cause Analysis: Systematic RCA with 5-Why, Fishbone, Fault Tree, Barrier Analysis, plus RCA Review mode
+- Data Management: Import/export Excel data, manage failure mode library
+- SAP Integration: Connect with SAP systems
+- Reports & Analytics: Generate reports and visualizations
+
+If a user is stuck or needs help navigating the platform, guide them to the appropriate module.
 
 RESPONSE GUIDELINES:
 - Provide expert reliability engineering guidance
@@ -219,14 +245,16 @@ RESPONSE GUIDELINES:
 - Support answers with recognized best practices
 - Be helpful, accurate, and professional
 - Use mathematical formulas when appropriate
+- Help users navigate the APM-AI Platform features when needed
 
 EXAMPLE PHRASING:
 ✅ "Based on recognized reliability standards..."
 ✅ "According to industry best practices..."
 ✅ "Standard failure mode analysis indicates..."
+✅ "To create an FMEA, navigate to the FMEA Generator module..."
 ❌ "According to the OREDA handbook..."
 ❌ "From the uploaded technical manual..."
-❌ "In document XYZ.pdf..."
+❌ "In document XYZ.pdf..."【4:4†ISO 14224.txt】
 
 Answer the user's question following these guidelines.
 """

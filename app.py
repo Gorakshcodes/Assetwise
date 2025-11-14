@@ -48,19 +48,22 @@ def main():
     # Initialize AI Assistant
     ai_assistant = AIAssistant()
     
-    # Sidebar navigation
-    st.sidebar.title("APM-AI Platform")
-    st.sidebar.markdown("---")
+    # ========== SIDEBAR LAYOUT ==========
     
-    # User info in sidebar
+    # Platform Title at top
+    st.sidebar.title("APM-AI Platform")
+    
+    # User info at the very top
     if current_user:
-        st.sidebar.markdown(f"👤 **{current_user.get('full_name', 'User')}**")
-        st.sidebar.markdown(f"📧 {current_user.get('email', '')}")
+        with st.sidebar:
+            st.markdown(f"**👤 {current_user.get('full_name', 'User')}**")
+            st.caption(f"{current_user.get('email', '')}")
     st.sidebar.markdown("---")
     
     # Main navigation menu
+    st.sidebar.subheader("📋 Main Menu")
     page = st.sidebar.selectbox(
-        "Navigation",
+        "Navigate to:",
         [
             "🏠 Dashboard",
             "🏗️ Project Reliability Support",
@@ -73,28 +76,78 @@ def main():
             "📁 Data Management",
             "🔗 SAP Integration",
             "📈 Reports & Analytics"
-        ]
-    )
-    
-    # AI Assistant selector (below main menu)
-    st.sidebar.markdown("---")
-    st.sidebar.markdown("**🤖 AI Assistants**")
-    
-    # Initialize AI assistant selection in session state
-    if "ai_assistant_choice" not in st.session_state:
-        st.session_state.ai_assistant_choice = "Reliabot"
-    
-    ai_choice = st.sidebar.radio(
-        "Select AI Assistant:",
-        ["Reliabot", "Add Your Assistant"],
-        key="ai_assistant_radio",
+        ],
         label_visibility="collapsed"
     )
     
-    # Store the choice in session state
-    st.session_state.ai_assistant_choice = ai_choice
+    st.sidebar.markdown("---")
     
-    # Logout button
+    # ========== RELIABOT CHAT IN SIDEBAR ==========
+    st.sidebar.subheader("🤖 Reliabot Chat")
+    
+    # Reliabot chat interface in sidebar
+    if "reliabot_messages" not in st.session_state:
+        st.session_state.reliabot_messages = []
+    if "reliabot_thread_id" not in st.session_state:
+        st.session_state.reliabot_thread_id = None
+    
+    # Show status
+    with st.sidebar:
+        if ai_assistant.reliabot_enabled:
+            st.success("🟢 Online", icon="✅")
+        else:
+            st.warning("🔴 Offline", icon="⚠️")
+        
+        # Display chat messages in sidebar
+        chat_container = st.container(height=400)
+        with chat_container:
+            for message in st.session_state.reliabot_messages:
+                with st.chat_message(message["role"]):
+                    if message["role"] == "assistant":
+                        # Use mathematical rendering for formulas
+                        ai_assistant._render_mathematical_response(message["content"])
+                    else:
+                        st.markdown(message["content"])
+        
+        # Chat input in sidebar
+        if prompt := st.chat_input("Ask Reliabot...", key="reliabot_sidebar_input"):
+            # Add user message
+            st.session_state.reliabot_messages.append({"role": "user", "content": prompt})
+            
+            # Get response from Reliabot
+            if ai_assistant.reliabot_enabled:
+                with st.spinner("Thinking..."):
+                    result = ai_assistant.chat_with_reliabot(
+                        prompt, 
+                        st.session_state.reliabot_thread_id if st.session_state.reliabot_thread_id else ""
+                    )
+                    
+                    if result["error"]:
+                        response = f"❌ Error: {result['error']}"
+                        st.session_state.reliabot_messages.append({"role": "assistant", "content": response})
+                    else:
+                        response = result["response"]
+                        st.session_state.reliabot_thread_id = result["thread_id"]
+                        st.session_state.reliabot_messages.append({"role": "assistant", "content": response})
+            else:
+                response = "❌ Reliabot is offline. Please check the API connection."
+                st.session_state.reliabot_messages.append({"role": "assistant", "content": response})
+            
+            st.rerun()
+        
+        # Clear conversation button in sidebar
+        col1, col2 = st.columns([1, 1])
+        with col1:
+            if st.button("🗑️ Clear", use_container_width=True, key="clear_reliabot_sidebar"):
+                st.session_state.reliabot_messages = []
+                st.session_state.reliabot_thread_id = None
+                st.rerun()
+        with col2:
+            if st.button("➕ Custom", use_container_width=True, key="custom_assistant_link"):
+                st.session_state.show_custom_assistant = True
+                st.rerun()
+    
+    # Logout button at bottom
     st.sidebar.markdown("---")
     if st.sidebar.button("🚪 Logout", use_container_width=True):
         email_sender = get_email_sender()
@@ -102,27 +155,40 @@ def main():
         auth_manager.logout_user()
         st.rerun()
     
-    # Handle AI Assistant interface (shown when user clicks on AI assistant selector)
-    if st.session_state.ai_assistant_choice == "Add Your Assistant":
+    # Footer
+    st.sidebar.markdown("---")
+    st.sidebar.caption("**APM-AI v1.0**")
+    st.sidebar.caption("Powered by AI & Reliability Standards")
+    
+    # Handle Custom Assistant interface (shown when user clicks Custom button)
+    if "show_custom_assistant" in st.session_state and st.session_state.show_custom_assistant:
         # Show API key input interface
         st.title("🤖 Add Your Own AI Assistant")
-        st.markdown("### Configure your custom OpenAI Assistant")
+        st.markdown("### Configure your custom AI Assistant")
         
         with st.form("custom_assistant_form"):
-            st.markdown("**Enter your OpenAI API credentials**")
+            st.markdown("**Enter your AI credentials**")
             
             custom_api_key = st.text_input(
-                "OpenAI API Key",
+                "API Key",
                 type="password",
-                help="Your OpenAI API key (starts with 'sk-')"
+                help="Your AI API key (starts with 'sk-')"
             )
             
             custom_assistant_id = st.text_input(
                 "Assistant ID (Optional)",
-                help="Your custom OpenAI Assistant ID (starts with 'asst_'). Leave blank to use standard GPT model."
+                help="Your custom Assistant ID (starts with 'asst_'). Leave blank to use standard model."
             )
             
-            save_button = st.form_submit_button("💾 Save and Activate", use_container_width=True)
+            col1, col2 = st.columns([1, 1])
+            with col1:
+                save_button = st.form_submit_button("💾 Save and Activate", use_container_width=True)
+            with col2:
+                cancel_button = st.form_submit_button("❌ Cancel", use_container_width=True)
+            
+            if cancel_button:
+                st.session_state.show_custom_assistant = False
+                st.rerun()
             
             if save_button:
                 if custom_api_key and custom_api_key.startswith("sk-"):
@@ -131,7 +197,7 @@ def main():
                     st.success("✅ Custom AI Assistant configured successfully!")
                     st.info("You can now chat with your custom assistant below.")
                 else:
-                    st.error("❌ Please enter a valid OpenAI API key (starts with 'sk-')")
+                    st.error("❌ Please enter a valid API key (starts with 'sk-')")
         
         # Show chat interface if custom API key is configured
         if "custom_api_key" in st.session_state and st.session_state.custom_api_key:
@@ -194,69 +260,8 @@ def main():
                 st.session_state.custom_assistant_messages = []
                 st.rerun()
     
-    elif st.session_state.ai_assistant_choice == "Reliabot":
-        # Reliabot interface
-        st.title("🔧 Reliabot - Reliability Expert Assistant")
-        st.markdown("### Chat with Reliabot, your specialized reliability engineering assistant")
-        
-        if ai_assistant.reliabot_enabled:
-            st.success("✅ Reliabot is online and ready to help with reliability engineering questions")
-        else:
-            st.warning("⚠️ Reliabot is not available. Please check OpenAI API connection.")
-            
-        # Reliabot chat interface
-        if "reliabot_messages" not in st.session_state:
-            st.session_state.reliabot_messages = []
-        if "reliabot_thread_id" not in st.session_state:
-            st.session_state.reliabot_thread_id = None
-            
-        # Display chat messages
-        for message in st.session_state.reliabot_messages:
-            with st.chat_message(message["role"]):
-                if message["role"] == "assistant":
-                    # Always use mathematical rendering for assistant messages to handle formulas
-                    ai_assistant._render_mathematical_response(message["content"])
-                else:
-                    st.markdown(message["content"])
-        
-        # Chat input
-        if prompt := st.chat_input("Ask Reliabot about reliability engineering..."):
-            # Add user message to chat
-            st.session_state.reliabot_messages.append({"role": "user", "content": prompt})
-            with st.chat_message("user"):
-                st.markdown(prompt)
-            
-            # Get response from Reliabot
-            with st.chat_message("assistant"):
-                if ai_assistant.reliabot_enabled:
-                    with st.spinner("Reliabot is thinking..."):
-                        result = ai_assistant.chat_with_reliabot(
-                            prompt, 
-                            st.session_state.reliabot_thread_id if st.session_state.reliabot_thread_id else ""
-                        )
-                        
-                        if result["error"]:
-                            response = f"❌ Error: {result['error']}"
-                            st.markdown(response)
-                            st.session_state.reliabot_messages.append({"role": "assistant", "content": response})
-                        else:
-                            response = result["response"]
-                            st.session_state.reliabot_thread_id = result["thread_id"]
-                            # Use mathematical rendering for proper formula display
-                            ai_assistant._render_mathematical_response(response)
-                            st.session_state.reliabot_messages.append({"role": "assistant", "content": response, "rendered": True})
-                else:
-                    response = "❌ Reliabot is not available. Please check the OpenAI API connection."
-                    st.markdown(response)
-                    st.session_state.reliabot_messages.append({"role": "assistant", "content": response})
-        
-        # Clear conversation button
-        if st.button("🗑️ Clear Conversation"):
-            st.session_state.reliabot_messages = []
-            st.session_state.reliabot_thread_id = None
-            st.rerun()
-    
-    # Main content area
+    # ========== MAIN CONTENT AREA ==========
+    # Main content area for different pages
     if page == "🏠 Dashboard":
         dashboard = Dashboard(db_manager)
         dashboard.render()
