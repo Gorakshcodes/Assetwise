@@ -80,6 +80,9 @@ def main():
         label_visibility="collapsed"
     )
     
+    # Track current page for Reliabot context awareness
+    st.session_state.current_page = page
+    
     st.sidebar.markdown("---")
     
     # ========== RELIABOT CHAT IN SIDEBAR ==========
@@ -256,11 +259,35 @@ def main():
             # Add user message
             st.session_state.reliabot_messages.append({"role": "user", "content": prompt})
             
+            # Check for intelligent form-filling commands
+            current_page = st.session_state.get("current_page", "")
+            fill_keywords = ["fill", "populate", "complete", "auto-fill", "autofill", "fill out", "enter data"]
+            
+            is_fill_command = any(keyword in prompt.lower() for keyword in fill_keywords)
+            
             # Get response from Reliabot
             if ai_assistant.reliabot_enabled:
                 with st.spinner("Thinking..."):
+                    # Add page context to the prompt for intelligent filling
+                    enhanced_prompt = prompt
+                    if is_fill_command and current_page:
+                        enhanced_prompt = f"""
+User is on: {current_page}
+User request: {prompt}
+
+CONTEXT: The user wants you to help fill a form. Based on the page they're on ({current_page}), analyze the uploaded documents (if any) and suggest what data should be filled.
+
+If you can extract relevant data, respond in this format:
+"I can help fill the {current_page} form! Based on the uploaded document, I found:
+[List the key data points you extracted]
+
+Would you like me to fill the form with this data? Reply 'Yes, fill it' to proceed."
+
+If no relevant data is available, politely explain what information you need.
+"""
+                    
                     result = ai_assistant.chat_with_reliabot(
-                        prompt, 
+                        enhanced_prompt, 
                         st.session_state.reliabot_thread_id if st.session_state.reliabot_thread_id else ""
                     )
                     
@@ -271,6 +298,40 @@ def main():
                         response = result["response"]
                         st.session_state.reliabot_thread_id = result["thread_id"]
                         st.session_state.reliabot_messages.append({"role": "assistant", "content": response})
+                        
+                        # Check if user confirmed form filling
+                        confirm_keywords = ["yes", "fill it", "go ahead", "proceed", "yes fill", "do it", "please fill"]
+                        is_confirmation = any(keyword in prompt.lower() for keyword in confirm_keywords)
+                        
+                        if is_confirmation and st.session_state.reliabot_thread_id:
+                            # Trigger auto-fill based on current page
+                            if "FMEA" in current_page:
+                                with st.spinner("🤖 Extracting FMEA data..."):
+                                    fill_result = ai_assistant.extract_fmea_data_simple(st.session_state.reliabot_thread_id)
+                                    if fill_result.get("data"):
+                                        from datetime import datetime
+                                        st.session_state.autofill_payloads["fmea"] = {
+                                            "data": fill_result["data"],
+                                            "timestamp": datetime.now().isoformat(),
+                                            "source": "Reliabot conversational fill",
+                                            "warnings": fill_result.get("warnings", [])
+                                        }
+                                        confirm_msg = "✅ Done! I've prepared the FMEA data. The form will show an auto-fill banner when you navigate to the FMEA Generator page."
+                                        st.session_state.reliabot_messages.append({"role": "assistant", "content": confirm_msg})
+                            
+                            elif "RCM" in current_page:
+                                with st.spinner("🤖 Extracting RCM data..."):
+                                    fill_result = ai_assistant.extract_rcm_data_simple(st.session_state.reliabot_thread_id)
+                                    if fill_result.get("data"):
+                                        from datetime import datetime
+                                        st.session_state.autofill_payloads["rcm"] = {
+                                            "data": fill_result["data"],
+                                            "timestamp": datetime.now().isoformat(),
+                                            "source": "Reliabot conversational fill",
+                                            "warnings": fill_result.get("warnings", [])
+                                        }
+                                        confirm_msg = "✅ Done! I've prepared the RCM data. The form will show an auto-fill banner when you view it."
+                                        st.session_state.reliabot_messages.append({"role": "assistant", "content": confirm_msg})
             else:
                 response = "❌ Reliabot is offline. Please check the API connection."
                 st.session_state.reliabot_messages.append({"role": "assistant", "content": response})

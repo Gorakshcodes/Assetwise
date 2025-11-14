@@ -2,6 +2,8 @@
 
 APM-AI is an Asset Performance Management platform that leverages artificial intelligence to optimize equipment reliability, maintenance strategies, and operational performance. The platform integrates industry-standard OREDA (Offshore & Onshore Reliability Data) failure modes with AI-powered analysis to provide comprehensive equipment management capabilities including FMEA generation, criticality analysis, preventive maintenance optimization, bad actor identification, and root cause analysis.
 
+**Intelligent Reliabot Assistant**: The platform features an AI-powered conversational assistant that can intelligently fill any form on any page when directed by the user. Users can upload documents, ask Reliabot to analyze and extract data, and then conversationally request form filling (e.g., "fill this FMEA form with the document data"). Reliabot proposes the extracted data, asks for permission, and fills the form upon user confirmation.
+
 # User Preferences
 
 Preferred communication style: Simple, everyday language.
