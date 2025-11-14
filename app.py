@@ -259,19 +259,149 @@ def main():
             # Add user message
             st.session_state.reliabot_messages.append({"role": "user", "content": prompt})
             
-            # Check for intelligent form-filling commands
+            # Check for confirmation first (to avoid treating "yes, fill it" as a new fill command)
+            # Only treat as confirmation if Reliabot recently made a fill proposal
+            import re
+            prompt_lower = prompt.lower()
+            # Remove punctuation for better matching
+            prompt_normalized = re.sub(r'[^\w\s]', '', prompt_lower).strip()
+            # Tokenize into words for exact matching
+            prompt_words = set(prompt_normalized.split())
+            
+            # Check for pending proposal using explicit state tracking (more reliable than parsing messages)
+            # Set proposal flag when Reliabot makes a fill offer
+            has_pending_proposal = st.session_state.get("pending_fill_proposal", False)
+            
+            # If no explicit flag, fall back to checking last assistant message
+            if not has_pending_proposal and len(st.session_state.reliabot_messages) >= 2:
+                last_assistant_msg = None
+                # Find the most recent assistant message
+                for msg in reversed(st.session_state.reliabot_messages):
+                    if msg["role"] == "assistant":
+                        last_assistant_msg = msg["content"].lower()
+                        break
+                
+                if last_assistant_msg:
+                    proposal_indicators = [
+                        "would you like me to fill",
+                        "reply yes, fill it",
+                        "reply yes to proceed",
+                        "should i fill",
+                        "want me to fill",
+                        "shall i fill"
+                    ]
+                    has_pending_proposal = any(indicator in last_assistant_msg for indicator in proposal_indicators)
+                    # Set the flag for next iteration
+                    if has_pending_proposal:
+                        st.session_state.pending_fill_proposal = True
+            
+            # TOKEN-BASED VALIDATION: More robust than exact-match whitelist
+            # Check for required tokens and disqualifiers
+            
+            word_count = len(prompt_words)
+            is_very_short = word_count <= 6  # Allow slightly longer for natural language
+            
+            # Words that DISQUALIFY confirmation (hesitation, deferral, review)
+            # Include stemmed variants to catch "checking", "reviewed", "verifying", etc.
+            disqualifying_words = {
+                "but", "wait", "waiting", "hold", "holding",
+                "review", "reviewing", "reviewed",
+                "check", "checking", "checked",
+                "verify", "verifying", "verified",
+                "first", "before", "after", "once", "when", "if", "maybe", "might",
+                "let", "lets", "need", "needing", "needed",
+                "should", "could", "would", "later", "tomorrow",
+                "not", "dont", "no", "stop", "stopping", "stopped", "pause", "pausing"
+            }
+            has_disqualifying = bool(disqualifying_words & prompt_words)
+            
+            # BALANCED APPROACH: Context-aware confirmation detection
+            # When there's a pending proposal, the context provides clarity
+            # Allow standalone affirmatives ("yes") or fill verbs ("fill it")
+            
+            affirmative_tokens = {"yes", "ok", "okay", "sure", "yep", "yeah"}
+            fill_verb_tokens = {"fill", "do"}
+            
+            has_affirmative = bool(affirmative_tokens & prompt_words)
+            has_fill_verb = bool(fill_verb_tokens & prompt_words)
+            
+            # Confirmation is TRUE if:
+            # 1. There's a pending proposal (provides context)
+            # 2. Response is short (≤6 words)
+            # 3. Contains affirmative OR fill verb (context makes either sufficient)
+            # 4. NO disqualifying words (safety check)
+            is_confirmation = (
+                has_pending_proposal and
+                is_very_short and
+                (has_affirmative or has_fill_verb) and
+                not has_disqualifying
+            )
+            
+            # Check if user is confirming a previous fill proposal
             current_page = st.session_state.get("current_page", "")
-            fill_keywords = ["fill", "populate", "complete", "auto-fill", "autofill", "fill out", "enter data"]
             
-            is_fill_command = any(keyword in prompt.lower() for keyword in fill_keywords)
+            if is_confirmation and st.session_state.reliabot_thread_id and current_page:
+                # User confirmed - trigger auto-fill immediately
+                # Clear the proposal flag since user responded
+                st.session_state.pending_fill_proposal = False
+                
+                if ai_assistant.reliabot_enabled:
+                    if "FMEA" in current_page:
+                        with st.spinner("🤖 Extracting FMEA data..."):
+                            fill_result = ai_assistant.extract_fmea_data_simple(st.session_state.reliabot_thread_id)
+                            if fill_result.get("data"):
+                                from datetime import datetime
+                                st.session_state.autofill_payloads["fmea"] = {
+                                    "data": fill_result["data"],
+                                    "timestamp": datetime.now().isoformat(),
+                                    "source": "Reliabot conversational fill",
+                                    "warnings": fill_result.get("warnings", [])
+                                }
+                                confirm_msg = "✅ Done! I've prepared the FMEA data. The form will show an auto-fill banner when you navigate to the FMEA Generator page."
+                                st.session_state.reliabot_messages.append({"role": "assistant", "content": confirm_msg})
+                    
+                    elif "RCM" in current_page:
+                        with st.spinner("🤖 Extracting RCM data..."):
+                            fill_result = ai_assistant.extract_rcm_data_simple(st.session_state.reliabot_thread_id)
+                            if fill_result.get("data"):
+                                from datetime import datetime
+                                st.session_state.autofill_payloads["rcm"] = {
+                                    "data": fill_result["data"],
+                                    "timestamp": datetime.now().isoformat(),
+                                    "source": "Reliabot conversational fill",
+                                    "warnings": fill_result.get("warnings", [])
+                                }
+                                confirm_msg = "✅ Done! I've prepared the RCM data. The form will show an auto-fill banner when you view it."
+                                st.session_state.reliabot_messages.append({"role": "assistant", "content": confirm_msg})
+                    else:
+                        # Not on a supported form page - send to Reliabot as normal conversation
+                        result = ai_assistant.chat_with_reliabot(
+                            prompt, 
+                            st.session_state.reliabot_thread_id if st.session_state.reliabot_thread_id else ""
+                        )
+                        if not result["error"]:
+                            response = result["response"]
+                            st.session_state.reliabot_thread_id = result["thread_id"]
+                            st.session_state.reliabot_messages.append({"role": "assistant", "content": response})
+                else:
+                    response = "❌ Reliabot is offline. Please check the API connection."
+                    st.session_state.reliabot_messages.append({"role": "assistant", "content": response})
             
-            # Get response from Reliabot
-            if ai_assistant.reliabot_enabled:
-                with st.spinner("Thinking..."):
-                    # Add page context to the prompt for intelligent filling
-                    enhanced_prompt = prompt
-                    if is_fill_command and current_page:
-                        enhanced_prompt = f"""
+            else:
+                # Not a confirmation - clear proposal flag if user is asking something else
+                st.session_state.pending_fill_proposal = False
+                
+                # Check if it's a fill request
+                fill_keywords = ["fill this", "populate", "complete this", "auto-fill", "autofill", "fill out"]
+                is_fill_command = any(keyword in prompt.lower() for keyword in fill_keywords)
+                
+                # Get response from Reliabot
+                if ai_assistant.reliabot_enabled:
+                    with st.spinner("Thinking..."):
+                        # Add page context to the prompt for intelligent filling
+                        enhanced_prompt = prompt
+                        if is_fill_command and current_page:
+                            enhanced_prompt = f"""
 User is on: {current_page}
 User request: {prompt}
 
@@ -285,56 +415,22 @@ Would you like me to fill the form with this data? Reply 'Yes, fill it' to proce
 
 If no relevant data is available, politely explain what information you need.
 """
-                    
-                    result = ai_assistant.chat_with_reliabot(
-                        enhanced_prompt, 
-                        st.session_state.reliabot_thread_id if st.session_state.reliabot_thread_id else ""
-                    )
-                    
-                    if result["error"]:
-                        response = f"❌ Error: {result['error']}"
-                        st.session_state.reliabot_messages.append({"role": "assistant", "content": response})
-                    else:
-                        response = result["response"]
-                        st.session_state.reliabot_thread_id = result["thread_id"]
-                        st.session_state.reliabot_messages.append({"role": "assistant", "content": response})
                         
-                        # Check if user confirmed form filling
-                        confirm_keywords = ["yes", "fill it", "go ahead", "proceed", "yes fill", "do it", "please fill"]
-                        is_confirmation = any(keyword in prompt.lower() for keyword in confirm_keywords)
+                        result = ai_assistant.chat_with_reliabot(
+                            enhanced_prompt, 
+                            st.session_state.reliabot_thread_id if st.session_state.reliabot_thread_id else ""
+                        )
                         
-                        if is_confirmation and st.session_state.reliabot_thread_id:
-                            # Trigger auto-fill based on current page
-                            if "FMEA" in current_page:
-                                with st.spinner("🤖 Extracting FMEA data..."):
-                                    fill_result = ai_assistant.extract_fmea_data_simple(st.session_state.reliabot_thread_id)
-                                    if fill_result.get("data"):
-                                        from datetime import datetime
-                                        st.session_state.autofill_payloads["fmea"] = {
-                                            "data": fill_result["data"],
-                                            "timestamp": datetime.now().isoformat(),
-                                            "source": "Reliabot conversational fill",
-                                            "warnings": fill_result.get("warnings", [])
-                                        }
-                                        confirm_msg = "✅ Done! I've prepared the FMEA data. The form will show an auto-fill banner when you navigate to the FMEA Generator page."
-                                        st.session_state.reliabot_messages.append({"role": "assistant", "content": confirm_msg})
-                            
-                            elif "RCM" in current_page:
-                                with st.spinner("🤖 Extracting RCM data..."):
-                                    fill_result = ai_assistant.extract_rcm_data_simple(st.session_state.reliabot_thread_id)
-                                    if fill_result.get("data"):
-                                        from datetime import datetime
-                                        st.session_state.autofill_payloads["rcm"] = {
-                                            "data": fill_result["data"],
-                                            "timestamp": datetime.now().isoformat(),
-                                            "source": "Reliabot conversational fill",
-                                            "warnings": fill_result.get("warnings", [])
-                                        }
-                                        confirm_msg = "✅ Done! I've prepared the RCM data. The form will show an auto-fill banner when you view it."
-                                        st.session_state.reliabot_messages.append({"role": "assistant", "content": confirm_msg})
-            else:
-                response = "❌ Reliabot is offline. Please check the API connection."
-                st.session_state.reliabot_messages.append({"role": "assistant", "content": response})
+                        if result["error"]:
+                            response = f"❌ Error: {result['error']}"
+                            st.session_state.reliabot_messages.append({"role": "assistant", "content": response})
+                        else:
+                            response = result["response"]
+                            st.session_state.reliabot_thread_id = result["thread_id"]
+                            st.session_state.reliabot_messages.append({"role": "assistant", "content": response})
+                else:
+                    response = "❌ Reliabot is offline. Please check the API connection."
+                    st.session_state.reliabot_messages.append({"role": "assistant", "content": response})
             
             st.rerun()
         
