@@ -506,6 +506,199 @@ Make sure to provide actual numeric values (1-10) for severity, occurrence, and 
         except Exception as e:
             return {"error": f"Error extracting FMEA data: {str(e)}", "data": None}
     
+    def extract_fmea_data_simple(self, thread_id: str) -> Dict[str, Any]:
+        """Simplified FMEA data extraction that reliably works with Reliabot"""
+        if not self.reliabot_enabled or not thread_id:
+            return {"error": "Reliabot is not available", "data": None}
+        
+        try:
+            # Send a clear extraction request
+            self.client.beta.threads.messages.create(
+                thread_id=thread_id,
+                role="user",
+                content="""Please analyze the uploaded document and extract FMEA information in this exact format:
+
+EQUIPMENT: [equipment name]
+DESCRIPTION: [equipment description]
+
+FAILURE MODES:
+1. Failure Mode: [description]
+   Cause: [cause]
+   Effect: [effect]
+   Severity: [1-10]
+   Occurrence: [1-10]
+   Detection: [1-10]
+   Controls: [current controls]
+   Actions: [recommended actions]
+
+2. [repeat for each failure mode found]
+
+Please provide at least 3-5 failure modes from the document."""
+            )
+            
+            # Run the assistant
+            run = self.client.beta.threads.runs.create(
+                thread_id=thread_id,
+                assistant_id=self.reliabot_assistant_id,
+                instructions="Extract FMEA data from the uploaded document in the exact format requested. Be thorough and include all relevant failure modes you can find."
+            )
+            
+            # Wait for completion
+            import time
+            timeout = 90
+            start_time = time.time()
+            
+            while run.status in ['queued', 'in_progress'] and (time.time() - start_time) < timeout:
+                time.sleep(1)
+                run = self.client.beta.threads.runs.retrieve(thread_id=thread_id, run_id=run.id)
+            
+            if run.status == 'completed':
+                # Get ONLY messages from this specific run to avoid stale data
+                # Use desc order to get newest messages first (critical for long threads)
+                messages = self.client.beta.threads.messages.list(
+                    thread_id=thread_id,
+                    order='desc',  # Newest first - ensures we get the current run's response
+                    limit=50  # Increased limit to handle active threads
+                )
+                
+                # Find messages created by this run
+                for message in messages.data:
+                    if message.role == 'assistant' and message.run_id == run.id:
+                        for content_block in message.content:
+                            if hasattr(content_block, 'text'):
+                                response_text = content_block.text.value
+                                
+                                # Parse the structured text response
+                                parse_result = self._parse_fmea_text_response(response_text)
+                                if parse_result and parse_result.get('data'):
+                                    # Return data with any warnings
+                                    return {
+                                        "error": None, 
+                                        "data": parse_result['data'],
+                                        "warnings": parse_result.get('warnings', [])
+                                    }
+                
+                return {"error": "Could not extract FMEA data from response. Please try uploading the file again or ask Reliabot to analyze the document.", "data": None, "warnings": []}
+            else:
+                return {"error": f"Extraction failed with status: {run.status}. Please try again.", "data": None, "warnings": []}
+                
+        except Exception as e:
+            return {"error": f"Error extracting FMEA data: {str(e)}", "data": None}
+    
+    def _parse_fmea_text_response(self, text: str) -> Dict[str, Any]:
+        """Parse structured text response into FMEA data with robust error handling"""
+        import re
+        
+        result = {
+            "equipment_name": "",
+            "equipment_description": "",
+            "fmea_items": []
+        }
+        
+        warnings = []  # Collect warnings for user
+        
+        try:
+            # Extract equipment info - more flexible pattern
+            equipment_match = re.search(r'EQUIPMENT:\s*([^\n]+)', text, re.IGNORECASE)
+            if equipment_match:
+                result["equipment_name"] = equipment_match.group(1).strip()
+            
+            description_match = re.search(r'DESCRIPTION:\s*([^\n]+)', text, re.IGNORECASE)
+            if description_match:
+                result["equipment_description"] = description_match.group(1).strip()
+            
+            # Extract failure modes - more robust pattern
+            failure_mode_pattern = r'(\d+)\.\s*Failure Mode:\s*([^\n]+)'
+            matches = list(re.finditer(failure_mode_pattern, text, re.IGNORECASE))
+            
+            for i, match in enumerate(matches):
+                # Get text block for this failure mode (until next one or end)
+                start_pos = match.start()
+                end_pos = matches[i+1].start() if i+1 < len(matches) else len(text)
+                fm_text = text[start_pos:end_pos]
+                
+                item = {}
+                item['failure_mode'] = match.group(2).strip()
+                
+                # Extract each field with more flexible patterns
+                def extract_field(pattern, field_text, default="Not specified"):
+                    """Extract field value, handling missing or malformed data"""
+                    match = re.search(pattern, field_text, re.IGNORECASE | re.DOTALL)
+                    if match:
+                        value = match.group(1).strip()
+                        # Clean up value - remove trailing newlines, extra spaces
+                        value = re.sub(r'\s+', ' ', value)
+                        return value if value else default
+                    return default
+                
+                # Extract text fields
+                item['cause'] = extract_field(r'Cause:\s*([^\n]+?)(?:\n\s*[A-Z][a-z]+:|\n\n|\Z)', fm_text)
+                item['effect'] = extract_field(r'Effect:\s*([^\n]+?)(?:\n\s*[A-Z][a-z]+:|\n\n|\Z)', fm_text)
+                item['current_controls'] = extract_field(r'Controls:\s*([^\n]+?)(?:\n\s*[A-Z][a-z]+:|\n\n|\Z)', fm_text, "See documentation")
+                item['recommended_actions'] = extract_field(r'Actions:\s*([^\n]+?)(?:\n\s*[A-Z][a-z]+:|\n\n|\Z)', fm_text, "Review with team")
+                
+                # Extract and validate numeric fields
+                def extract_rating(label, field_text):
+                    """Extract numeric rating (1-10) with validation, handles text ratings too"""
+                    # First try to find numeric value
+                    pattern = f'{label}:\\s*(\\d+)'
+                    match = re.search(pattern, field_text, re.IGNORECASE)
+                    if match:
+                        try:
+                            value = int(match.group(1))
+                            # Validate range
+                            if 1 <= value <= 10:
+                                return value
+                            else:
+                                warning_msg = f"{label} out of range (1-10): {value}, using 5"
+                                warnings.append(warning_msg)
+                                print(f"Warning: {warning_msg}")
+                                return 5
+                        except ValueError:
+                            warning_msg = f"Could not parse {label}: {match.group(1)}, using 5"
+                            warnings.append(warning_msg)
+                            print(f"Warning: {warning_msg}")
+                            return 5
+                    
+                    # Check for text ratings and convert (High/Medium/Low)
+                    text_pattern = f'{label}:\\s*(High|Critical|Medium|Moderate|Low)'
+                    text_match = re.search(text_pattern, field_text, re.IGNORECASE)
+                    if text_match:
+                        text_value = text_match.group(1).lower()
+                        if text_value in ['high', 'critical']:
+                            return 8
+                        elif text_value in ['medium', 'moderate']:
+                            return 5
+                        elif text_value == 'low':
+                            return 3
+                    
+                    # Default to 5 if nothing found
+                    warning_msg = f"{label} not found or invalid, using default: 5"
+                    warnings.append(warning_msg)
+                    print(f"Warning: {warning_msg}")
+                    return 5
+                
+                item['severity'] = extract_rating('Severity', fm_text)
+                item['occurrence'] = extract_rating('Occurrence', fm_text)
+                item['detection'] = extract_rating('Detection', fm_text)
+                
+                # Only add if we have minimum required data
+                if item.get('failure_mode') and item['failure_mode'] != "Not specified":
+                    result["fmea_items"].append(item)
+            
+            # Return result only if we found valid items
+            if result["fmea_items"]:
+                return {"data": result, "warnings": warnings}
+            else:
+                print("Warning: No valid FMEA items found in response")
+                return None
+            
+        except Exception as e:
+            print(f"Error parsing FMEA text: {e}")
+            import traceback
+            traceback.print_exc()
+            return None
+    
     def process_query(self, query: str, db_manager) -> str:
         """Process user query and provide AI-powered response"""
         if not self.ai_enabled:

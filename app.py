@@ -158,14 +158,52 @@ def main():
                                 st.success("✅ File uploaded successfully!")
                                 st.rerun()
             
-            # Show uploaded files
+            # Show uploaded files and auto-fill options
             if st.session_state.reliabot_uploads:
                 st.caption(f"📁 {len(st.session_state.reliabot_uploads)} file(s) uploaded")
-                st.info("💡 **Tip:** Ask Reliabot in chat to help you fill FMEA/RCM forms based on the uploaded document!")
                 
-                if st.button("🗑️ Clear files", key="clear_uploads_btn", use_container_width=True):
-                    st.session_state.reliabot_uploads = []
-                    st.rerun()
+                # Auto-fill buttons
+                st.markdown("**Quick Actions:**")
+                col1, col2 = st.columns(2)
+                
+                with col1:
+                    if st.button("📋 Auto-fill FMEA", key="autofill_fmea_btn", use_container_width=True):
+                        if st.session_state.reliabot_thread_id:
+                            with st.spinner("🤖 Extracting FMEA data..."):
+                                result = ai_assistant.extract_fmea_data_simple(st.session_state.reliabot_thread_id)
+                                
+                                if result.get("error"):
+                                    st.error(f"❌ {result['error']}")
+                                elif result.get("data"):
+                                    from datetime import datetime
+                                    st.session_state.autofill_payloads["fmea"] = {
+                                        "data": result["data"],
+                                        "timestamp": datetime.now().isoformat(),
+                                        "source": "Reliabot auto-fill",
+                                        "warnings": result.get("warnings", [])
+                                    }
+                                    st.success("✅ FMEA data ready! Navigate to FMEA Generator.")
+                                    
+                                    # Show warnings if any
+                                    if result.get("warnings"):
+                                        st.warning(f"⚠️ {len(result['warnings'])} warnings during extraction. Review data before applying.")
+                                        with st.expander("View Warnings"):
+                                            for warning in result["warnings"]:
+                                                st.caption(f"• {warning}")
+                                    
+                                    # Add confirmation to chat
+                                    st.session_state.reliabot_messages.append({
+                                        "role": "assistant",
+                                        "content": "✅ I've extracted FMEA data from the uploaded document! Go to **FMEA Generator** to see the auto-filled form."
+                                    })
+                                    st.rerun()
+                        else:
+                            st.warning("⚠️ Please upload a file first")
+                
+                with col2:
+                    if st.button("🗑️ Clear", key="clear_uploads_btn", use_container_width=True):
+                        st.session_state.reliabot_uploads = []
+                        st.rerun()
         
         # Display chat messages in sidebar
         chat_container = st.container(height=400)
