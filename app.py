@@ -33,7 +33,7 @@ def main():
         initial_sidebar_state="expanded"
     )
     
-    # Custom CSS for Replit-style buttons
+    # Custom CSS for ChatGPT/Replit-style interface
     st.markdown("""
     <style>
     /* Replit-style button styling */
@@ -57,18 +57,19 @@ def main():
         transform: translateY(0);
     }
     
-    /* Quick action buttons (⚡) */
+    /* Control buttons inside chat (compact) */
     div[data-testid="column"] .stButton > button {
-        font-size: 0.9rem;
-        padding: 0.4rem 0.8rem;
+        font-size: 0.85rem;
+        padding: 0.35rem 0.6rem;
     }
     
     /* Chat input styling */
     .stChatInput > div > div > input {
         border-radius: 10px;
         border: 1px solid rgba(0, 0, 0, 0.1);
-        background-color: rgba(255, 255, 255, 0.8);
+        background-color: rgba(255, 255, 255, 0.9);
         font-size: 0.95rem;
+        padding: 0.6rem 1rem;
     }
     
     /* Sidebar styling */
@@ -81,9 +82,20 @@ def main():
         border-radius: 8px;
     }
     
-    /* Status indicators */
+    /* Neon green indicator glow animation */
+    @keyframes neon-glow {
+        0%, 100% { box-shadow: 0 0 8px #00ff00, 0 0 12px #00ff00; }
+        50% { box-shadow: 0 0 15px #00ff00, 0 0 20px #00ff00; }
+    }
+    
+    /* Cleaner margins */
     .stMarkdown p {
         margin-bottom: 0.5rem;
+    }
+    
+    /* Chat container styling */
+    .stChatMessage {
+        padding: 0.5rem;
     }
     </style>
     """, unsafe_allow_html=True)
@@ -141,9 +153,8 @@ def main():
     st.sidebar.markdown("---")
     
     # ========== RELIABOT CHAT IN SIDEBAR ==========
-    st.sidebar.subheader("🤖 Reliabot Assistant")
     
-    # Reliabot chat interface in sidebar
+    # Initialize session state
     if "reliabot_messages" not in st.session_state:
         st.session_state.reliabot_messages = []
     if "reliabot_thread_id" not in st.session_state:
@@ -158,21 +169,33 @@ def main():
         st.session_state.show_attachment_panel = False
     
     with st.sidebar:
-        # Status indicator (compact)
-        status_col1, status_col2 = st.columns([3, 1])
-        with status_col1:
-            if st.session_state.reliabot_uploads:
-                st.caption(f"📎 {len(st.session_state.reliabot_uploads)} file(s)")
-            else:
-                st.caption("Ask anything about your assets")
-        with status_col2:
-            if ai_assistant.reliabot_enabled:
-                st.markdown("🟢")
-            else:
-                st.markdown("🔴")
+        # Reliabot Header with status indicator and + button (ChatGPT/Replit style)
+        header_col1, header_col2, header_col3 = st.columns([1, 5, 1])
         
-        # Chat messages container
-        chat_container = st.container(height=350)
+        with header_col1:
+            # Neon green indicator if connected, red otherwise
+            if ai_assistant.reliabot_enabled:
+                st.markdown('<div style="width: 20px; height: 20px; background: #00ff00; border-radius: 50%; box-shadow: 0 0 10px #00ff00;"></div>', unsafe_allow_html=True)
+            else:
+                st.markdown('<div style="width: 20px; height: 20px; background: #ff0000; border-radius: 50%;"></div>', unsafe_allow_html=True)
+        
+        with header_col2:
+            st.markdown("### Reliabot")
+        
+        with header_col3:
+            # + button for adding custom assistant
+            if st.button("➕", key="add_custom_assistant", help="Add custom AI assistant"):
+                st.session_state.show_custom_assistant = True
+                st.rerun()
+        
+        # Small status text
+        if st.session_state.reliabot_uploads:
+            st.caption(f"📎 {len(st.session_state.reliabot_uploads)} file(s) attached")
+        else:
+            st.caption("Ask anything about your assets")
+        
+        # Chat messages container with controls inside
+        chat_container = st.container(height=320)
         with chat_container:
             for message in st.session_state.reliabot_messages:
                 with st.chat_message(message["role"]):
@@ -180,6 +203,62 @@ def main():
                         ai_assistant._render_mathematical_response(message["content"])
                     else:
                         st.markdown(message["content"])
+        
+        # Controls inside chat interface (ChatGPT style)
+        ctrl_col1, ctrl_col2, ctrl_col3, ctrl_col4 = st.columns([1, 1, 1, 1])
+        
+        with ctrl_col1:
+            if st.button("🗑️", key="clear_chat_icon", help="Clear chat", use_container_width=True):
+                st.session_state.reliabot_messages = []
+                st.session_state.reliabot_thread_id = None
+                st.rerun()
+        
+        # Quick action buttons (only show if files are uploaded)
+        if st.session_state.reliabot_uploads:
+            with ctrl_col2:
+                if st.button("⚡ FMEA", use_container_width=True, key="quick_fmea", help="Extract FMEA"):
+                    if st.session_state.reliabot_thread_id:
+                        with st.spinner("Extracting..."):
+                            result = ai_assistant.extract_fmea_data_simple(st.session_state.reliabot_thread_id)
+                            if result.get("data"):
+                                from datetime import datetime
+                                st.session_state.autofill_payloads["fmea"] = {
+                                    "data": result["data"],
+                                    "timestamp": datetime.now().isoformat(),
+                                    "source": "Quick action",
+                                    "warnings": result.get("warnings", [])
+                                }
+                                st.session_state.reliabot_messages.append({
+                                    "role": "assistant",
+                                    "content": "✅ FMEA data ready! Check **FMEA Generator**."
+                                })
+                                st.rerun()
+            
+            with ctrl_col3:
+                if st.button("⚡ RCM", use_container_width=True, key="quick_rcm", help="Extract RCM"):
+                    if st.session_state.reliabot_thread_id:
+                        with st.spinner("Extracting..."):
+                            result = ai_assistant.extract_rcm_data_simple(st.session_state.reliabot_thread_id)
+                            if result.get("data"):
+                                from datetime import datetime
+                                st.session_state.autofill_payloads["rcm"] = {
+                                    "data": result["data"],
+                                    "timestamp": datetime.now().isoformat(),
+                                    "source": "Quick action",
+                                    "warnings": result.get("warnings", [])
+                                }
+                                st.session_state.reliabot_messages.append({
+                                    "role": "assistant",
+                                    "content": "✅ RCM data ready! Check **RCM Generator**."
+                                })
+                                st.rerun()
+            
+            with ctrl_col4:
+                if st.button("🗑️", use_container_width=True, key="clear_uploads", help="Clear files"):
+                    st.session_state.reliabot_uploads = []
+                    st.session_state.pending_autofill = None
+                    st.session_state.pending_fill_proposal = False
+                    st.rerun()
         
         # Attachment panel (toggleable like Replit)
         if st.session_state.show_attachment_panel:
@@ -250,20 +329,16 @@ def main():
                                 st.session_state.reliabot_uploads.pop(idx)
                                 st.rerun()
         
-        # Bottom action bar with attachment button + chat input
-        input_col1, input_col2 = st.columns([1, 9])
+        # Chat input area with integrated attachment button
+        input_row = st.columns([1, 12])
         
-        with input_col1:
-            # Attachment toggle button (like Replit's paperclip)
+        with input_row[0]:
+            # Attachment button integrated with input (ChatGPT/Replit style)
             if st.button("📎", key="attach_btn", help="Attach files", use_container_width=True):
                 st.session_state.show_attachment_panel = not st.session_state.show_attachment_panel
                 st.rerun()
-        
-        # Chat input
-        with input_col2:
-            pass  # Input will be placed outside columns for full width
     
-    # Chat input (full width, styled like Replit)
+    # Chat input (ChatGPT/Replit style)
     with st.sidebar:
         if prompt := st.chat_input("Message Reliabot...", key="reliabot_input"):
             # Add user message
@@ -494,72 +569,6 @@ If no relevant data is available, politely explain what information you need.
                     st.session_state.pending_autofill = None
             
             st.rerun()
-        
-        # Quick Action Buttons (Build-style, like Replit)
-        st.markdown("---")
-        
-        # Only show quick actions if there are uploaded files
-        if st.session_state.reliabot_uploads:
-            st.caption("**Quick Actions**")
-            
-            action_col1, action_col2, action_col3 = st.columns(3)
-            
-            with action_col1:
-                if st.button("⚡ FMEA", use_container_width=True, key="quick_fmea", help="Extract FMEA data"):
-                    if st.session_state.reliabot_thread_id:
-                        with st.spinner("Extracting..."):
-                            result = ai_assistant.extract_fmea_data_simple(st.session_state.reliabot_thread_id)
-                            if result.get("data"):
-                                from datetime import datetime
-                                st.session_state.autofill_payloads["fmea"] = {
-                                    "data": result["data"],
-                                    "timestamp": datetime.now().isoformat(),
-                                    "source": "Quick action",
-                                    "warnings": result.get("warnings", [])
-                                }
-                                st.session_state.reliabot_messages.append({
-                                    "role": "assistant",
-                                    "content": "✅ FMEA data ready! Check **FMEA Generator**."
-                                })
-                                st.rerun()
-            
-            with action_col2:
-                if st.button("⚡ RCM", use_container_width=True, key="quick_rcm", help="Extract RCM data"):
-                    if st.session_state.reliabot_thread_id:
-                        with st.spinner("Extracting..."):
-                            result = ai_assistant.extract_rcm_data_simple(st.session_state.reliabot_thread_id)
-                            if result.get("data"):
-                                from datetime import datetime
-                                st.session_state.autofill_payloads["rcm"] = {
-                                    "data": result["data"],
-                                    "timestamp": datetime.now().isoformat(),
-                                    "source": "Quick action",
-                                    "warnings": result.get("warnings", [])
-                                }
-                                st.session_state.reliabot_messages.append({
-                                    "role": "assistant",
-                                    "content": "✅ RCM data ready! Check **RCM Generator**."
-                                })
-                                st.rerun()
-            
-            with action_col3:
-                if st.button("🗑️", use_container_width=True, key="quick_clear", help="Clear uploads"):
-                    st.session_state.reliabot_uploads = []
-                    st.session_state.pending_autofill = None
-                    st.session_state.pending_fill_proposal = False
-                    st.rerun()
-        
-        # Bottom controls
-        ctrl_col1, ctrl_col2 = st.columns(2)
-        with ctrl_col1:
-            if st.button("Clear Chat", use_container_width=True, key="clear_chat"):
-                st.session_state.reliabot_messages = []
-                st.session_state.reliabot_thread_id = None
-                st.rerun()
-        with ctrl_col2:
-            if st.button("Custom AI", use_container_width=True, key="custom_ai"):
-                st.session_state.show_custom_assistant = True
-                st.rerun()
     
     # Logout button at bottom
     st.sidebar.markdown("---")

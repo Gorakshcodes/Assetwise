@@ -11,13 +11,19 @@ Preferred communication style: Simple, everyday language.
 # System Architecture
 
 ## Application Framework
-- **Frontend**: Streamlit web application framework with modern Replit-inspired sidebar chat interface
-- **Sidebar Design**: Clean, streamlined interface featuring integrated attachment button (📎) next to chat input, quick action buttons (⚡ FMEA, ⚡ RCM) for rapid data extraction, and compact file management
-- **Chat Interface**: Full-height chat container with toggleable attachment panel, inline status indicators, and Build-style quick actions
+- **Frontend**: Streamlit web application framework with modern ChatGPT/Replit-inspired sidebar chat interface
+- **Sidebar Design**: 
+  - Reliabot header with neon green glowing indicator when connected (red when offline)
+  - ➕ button alongside Reliabot name for adding custom AI assistants
+  - Chat messages container with clean, minimalist design
+  - Control buttons inside chat interface (🗑️ clear chat, ⚡ FMEA, ⚡ RCM quick actions)
+  - 📎 attachment button integrated directly with chat input (ChatGPT/Replit style)
+  - Toggleable attachment panel for file uploads
+- **Chat Interface**: Full-height chat container with inline controls, compact action buttons, and integrated file management
 - **Backend**: Python-based modular architecture with separation of concerns across different analysis modules
 - **Database Layer**: PostgreSQL with SQLAlchemy ORM for data persistence and modeling
 - **AI Integration**: OpenAI GPT-5 API integration for intelligent analysis and recommendations
-- **Document Upload**: Reliabot can receive file uploads (PDF, Word, Excel, CSV, Text up to 10MB) via integrated attachment button with drag-and-drop style interface
+- **Document Upload**: Reliabot can receive file uploads (PDF, Word, Excel, CSV, Text up to 10MB) via integrated attachment button with modern drag-and-drop interface
 
 ## Data Architecture
 - **Equipment Master Data**: Centralized equipment registry with technical specifications, operating conditions, and criticality scores
