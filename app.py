@@ -33,6 +33,61 @@ def main():
         initial_sidebar_state="expanded"
     )
     
+    # Custom CSS for Replit-style buttons
+    st.markdown("""
+    <style>
+    /* Replit-style button styling */
+    .stButton > button {
+        border-radius: 8px;
+        border: 1px solid rgba(0, 0, 0, 0.1);
+        background-color: rgba(240, 242, 245, 0.6);
+        color: #1a1a1a;
+        font-weight: 500;
+        padding: 0.5rem 1rem;
+        transition: all 0.2s ease;
+    }
+    
+    .stButton > button:hover {
+        background-color: rgba(230, 232, 235, 0.8);
+        border-color: rgba(0, 0, 0, 0.15);
+        transform: translateY(-1px);
+    }
+    
+    .stButton > button:active {
+        transform: translateY(0);
+    }
+    
+    /* Quick action buttons (⚡) */
+    div[data-testid="column"] .stButton > button {
+        font-size: 0.9rem;
+        padding: 0.4rem 0.8rem;
+    }
+    
+    /* Chat input styling */
+    .stChatInput > div > div > input {
+        border-radius: 10px;
+        border: 1px solid rgba(0, 0, 0, 0.1);
+        background-color: rgba(255, 255, 255, 0.8);
+        font-size: 0.95rem;
+    }
+    
+    /* Sidebar styling */
+    section[data-testid="stSidebar"] {
+        background-color: #f8f9fa;
+    }
+    
+    /* File uploader clean styling */
+    .stFileUploader {
+        border-radius: 8px;
+    }
+    
+    /* Status indicators */
+    .stMarkdown p {
+        margin-bottom: 0.5rem;
+    }
+    </style>
+    """, unsafe_allow_html=True)
+    
     # Initialize database
     db_manager = init_app()
     
@@ -151,7 +206,7 @@ def main():
                             if st.button("Upload", use_container_width=True, key="upload_btn"):
                                 result = ai_assistant.upload_file_to_reliabot(
                                     uploaded_file,
-                                    st.session_state.reliabot_thread_id
+                                    st.session_state.reliabot_thread_id if st.session_state.reliabot_thread_id else ""
                                 )
                                 
                                 if result["error"]:
