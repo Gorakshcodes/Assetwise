@@ -205,9 +205,14 @@ def main():
                         st.markdown(message["content"])
         
         # Controls inside chat interface (ChatGPT style)
-        ctrl_col1, ctrl_col2, ctrl_col3, ctrl_col4 = st.columns([1, 1, 1, 1])
+        ctrl_cols = st.columns([1, 1, 1, 1])
         
-        with ctrl_col1:
+        with ctrl_cols[0]:
+            if st.button("📎", key="attach_btn", help="Attach files", use_container_width=True):
+                st.session_state.show_attachment_panel = not st.session_state.show_attachment_panel
+                st.rerun()
+        
+        with ctrl_cols[1]:
             if st.button("🗑️", key="clear_chat_icon", help="Clear chat", use_container_width=True):
                 st.session_state.reliabot_messages = []
                 st.session_state.reliabot_thread_id = None
@@ -215,7 +220,7 @@ def main():
         
         # Quick action buttons (only show if files are uploaded)
         if st.session_state.reliabot_uploads:
-            with ctrl_col2:
+            with ctrl_cols[2]:
                 if st.button("⚡ FMEA", use_container_width=True, key="quick_fmea", help="Extract FMEA"):
                     if st.session_state.reliabot_thread_id:
                         with st.spinner("Extracting..."):
@@ -234,7 +239,7 @@ def main():
                                 })
                                 st.rerun()
             
-            with ctrl_col3:
+            with ctrl_cols[3]:
                 if st.button("⚡ RCM", use_container_width=True, key="quick_rcm", help="Extract RCM"):
                     if st.session_state.reliabot_thread_id:
                         with st.spinner("Extracting..."):
@@ -252,13 +257,6 @@ def main():
                                     "content": "✅ RCM data ready! Check **RCM Generator**."
                                 })
                                 st.rerun()
-            
-            with ctrl_col4:
-                if st.button("🗑️", use_container_width=True, key="clear_uploads", help="Clear files"):
-                    st.session_state.reliabot_uploads = []
-                    st.session_state.pending_autofill = None
-                    st.session_state.pending_fill_proposal = False
-                    st.rerun()
         
         # Attachment panel (toggleable like Replit)
         if st.session_state.show_attachment_panel:
@@ -328,15 +326,6 @@ def main():
                             if st.button("×", key=f"remove_{idx}", help="Remove"):
                                 st.session_state.reliabot_uploads.pop(idx)
                                 st.rerun()
-        
-        # Chat input area with integrated attachment button
-        input_row = st.columns([1, 12])
-        
-        with input_row[0]:
-            # Attachment button integrated with input (ChatGPT/Replit style)
-            if st.button("📎", key="attach_btn", help="Attach files", use_container_width=True):
-                st.session_state.show_attachment_panel = not st.session_state.show_attachment_panel
-                st.rerun()
     
     # Chat input (ChatGPT/Replit style)
     with st.sidebar:
