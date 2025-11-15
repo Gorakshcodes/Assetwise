@@ -11,11 +11,13 @@ Preferred communication style: Simple, everyday language.
 # System Architecture
 
 ## Application Framework
-- **Frontend**: Streamlit web application framework providing an interactive dashboard interface with ChatGPT-style sidebar Reliabot chat
+- **Frontend**: Streamlit web application framework with modern Replit-inspired sidebar chat interface
+- **Sidebar Design**: Clean, streamlined interface featuring integrated attachment button (📎) next to chat input, quick action buttons (⚡ FMEA, ⚡ RCM) for rapid data extraction, and compact file management
+- **Chat Interface**: Full-height chat container with toggleable attachment panel, inline status indicators, and Build-style quick actions
 - **Backend**: Python-based modular architecture with separation of concerns across different analysis modules
 - **Database Layer**: PostgreSQL with SQLAlchemy ORM for data persistence and modeling
 - **AI Integration**: OpenAI GPT-5 API integration for intelligent analysis and recommendations
-- **Document Upload**: Reliabot can receive file uploads (PDF, Word, Excel, CSV, Text up to 10MB) for analysis and guidance on FMEA/RCM form filling
+- **Document Upload**: Reliabot can receive file uploads (PDF, Word, Excel, CSV, Text up to 10MB) via integrated attachment button with drag-and-drop style interface
 
 ## Data Architecture
 - **Equipment Master Data**: Centralized equipment registry with technical specifications, operating conditions, and criticality scores

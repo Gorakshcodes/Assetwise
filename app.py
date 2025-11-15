@@ -86,7 +86,7 @@ def main():
     st.sidebar.markdown("---")
     
     # ========== RELIABOT CHAT IN SIDEBAR ==========
-    st.sidebar.subheader("🤖 Reliabot Chat")
+    st.sidebar.subheader("🤖 Reliabot Assistant")
     
     # Reliabot chat interface in sidebar
     if "reliabot_messages" not in st.session_state:
@@ -98,172 +98,119 @@ def main():
     if "autofill_payloads" not in st.session_state:
         st.session_state.autofill_payloads = {}
     if "pending_autofill" not in st.session_state:
-        st.session_state.pending_autofill = None  # Stores {form_type, payload, timestamp}
+        st.session_state.pending_autofill = None
+    if "show_attachment_panel" not in st.session_state:
+        st.session_state.show_attachment_panel = False
     
-    # Show status
     with st.sidebar:
-        if ai_assistant.reliabot_enabled:
-            st.success("🟢 Online", icon="✅")
-        else:
-            st.warning("🔴 Offline", icon="⚠️")
+        # Status indicator (compact)
+        status_col1, status_col2 = st.columns([3, 1])
+        with status_col1:
+            if st.session_state.reliabot_uploads:
+                st.caption(f"📎 {len(st.session_state.reliabot_uploads)} file(s)")
+            else:
+                st.caption("Ask anything about your assets")
+        with status_col2:
+            if ai_assistant.reliabot_enabled:
+                st.markdown("🟢")
+            else:
+                st.markdown("🔴")
         
-        # File upload section
-        with st.expander("📎 Upload Document", expanded=False):
-            st.caption("Upload files for Reliabot to analyze and auto-fill forms")
-            
-            uploaded_file = st.file_uploader(
-                "Choose file",
-                type=['pdf', 'docx', 'doc', 'xlsx', 'xls', 'csv', 'txt'],
-                help="Supported: PDF, Word, Excel, CSV, Text (Max 10MB)",
-                label_visibility="collapsed",
-                key="reliabot_file_upload"
-            )
-            
-            if uploaded_file is not None:
-                # Validate file size (10MB limit)
-                file_size_mb = uploaded_file.size / (1024 * 1024)
-                if file_size_mb > 10:
-                    st.error(f"❌ File too large ({file_size_mb:.1f}MB). Max 10MB allowed.")
-                else:
-                    # Show file info
-                    st.info(f"📄 {uploaded_file.name} ({file_size_mb:.2f}MB)")
-                    
-                    if st.button("🚀 Upload & Analyze", use_container_width=True, key="upload_analyze_btn"):
-                        with st.spinner("Uploading and analyzing..."):
-                            # Upload file to Reliabot
-                            result = ai_assistant.upload_file_to_reliabot(
-                                uploaded_file, 
-                                st.session_state.reliabot_thread_id
-                            )
-                            
-                            if result["error"]:
-                                st.error(f"❌ Upload failed: {result['error']}")
-                            else:
-                                # Store upload metadata
-                                upload_info = {
-                                    "filename": uploaded_file.name,
-                                    "size_mb": file_size_mb,
-                                    "type": uploaded_file.type,
-                                    "openai_file_id": result.get("file_id"),
-                                    "timestamp": result.get("timestamp")
-                                }
-                                st.session_state.reliabot_uploads.append(upload_info)
-                                
-                                # Update thread ID if new one was created
-                                if result.get("thread_id"):
-                                    st.session_state.reliabot_thread_id = result["thread_id"]
-                                
-                                # Clear pending autofill on new upload
-                                st.session_state.pending_autofill = None
-                                st.session_state.pending_fill_proposal = False
-                                
-                                # Add system message to chat
-                                upload_msg = f"📎 Uploaded: **{uploaded_file.name}**"
-                                st.session_state.reliabot_messages.append({
-                                    "role": "assistant", 
-                                    "content": result.get("message", upload_msg)
-                                })
-                                
-                                st.success("✅ File uploaded successfully!")
-                                st.rerun()
-            
-                # Show uploaded files list inside expander
-                if st.session_state.reliabot_uploads:
-                    st.caption(f"📁 {len(st.session_state.reliabot_uploads)} file(s) uploaded")
-        
-        # Auto-fill buttons - ALWAYS VISIBLE when files uploaded (outside expander)
-        if st.session_state.reliabot_uploads:
-            st.markdown("**Quick Actions:**")
-            col1, col2 = st.columns(2)
-            
-            with col1:
-                if st.button("📋 Auto-fill FMEA", key="autofill_fmea_btn", use_container_width=True):
-                    if st.session_state.reliabot_thread_id:
-                        with st.spinner("🤖 Extracting FMEA data..."):
-                            result = ai_assistant.extract_fmea_data_simple(st.session_state.reliabot_thread_id)
-                            
-                            if result.get("error"):
-                                st.error(f"❌ {result['error']}")
-                            elif result.get("data"):
-                                from datetime import datetime
-                                st.session_state.autofill_payloads["fmea"] = {
-                                    "data": result["data"],
-                                    "timestamp": datetime.now().isoformat(),
-                                    "source": "Reliabot auto-fill",
-                                    "warnings": result.get("warnings", [])
-                                }
-                                st.success("✅ FMEA data ready! Navigate to FMEA Generator.")
-                                
-                                # Show warnings if any
-                                if result.get("warnings"):
-                                    st.warning(f"⚠️ {len(result['warnings'])} warnings during extraction. Review data before applying.")
-                                    with st.expander("View Warnings"):
-                                        for warning in result["warnings"]:
-                                            st.caption(f"• {warning}")
-                                
-                                # Add confirmation to chat
-                                st.session_state.reliabot_messages.append({
-                                    "role": "assistant",
-                                    "content": "✅ I've extracted FMEA data from the uploaded document! Go to **FMEA Generator** to see the auto-filled form."
-                                })
-                                st.rerun()
-                    else:
-                        st.warning("⚠️ Please upload a file first")
-                
-            with col2:
-                if st.button("🔧 Auto-fill RCM", key="autofill_rcm_btn", use_container_width=True):
-                    if st.session_state.reliabot_thread_id:
-                        with st.spinner("🤖 Extracting RCM data..."):
-                            result = ai_assistant.extract_rcm_data_simple(st.session_state.reliabot_thread_id)
-                            
-                            if result.get("error"):
-                                st.error(f"❌ {result['error']}")
-                            elif result.get("data"):
-                                from datetime import datetime
-                                st.session_state.autofill_payloads["rcm"] = {
-                                    "data": result["data"],
-                                    "timestamp": datetime.now().isoformat(),
-                                    "source": "Reliabot auto-fill",
-                                    "warnings": result.get("warnings", [])
-                                }
-                                st.success("✅ RCM data ready! Navigate to RCM Generator.")
-                                
-                                # Show warnings if any
-                                if result.get("warnings"):
-                                    st.warning(f"⚠️ {len(result['warnings'])} warnings during extraction. Review data before applying.")
-                                    with st.expander("View Warnings"):
-                                        for warning in result["warnings"]:
-                                            st.caption(f"• {warning}")
-                                
-                                # Add confirmation to chat
-                                st.session_state.reliabot_messages.append({
-                                    "role": "assistant",
-                                    "content": "✅ I've extracted RCM data from the uploaded document! Go to **RCM Generator** to see the auto-filled form."
-                                })
-                                st.rerun()
-                    else:
-                        st.warning("⚠️ Please upload a file first")
-            
-            # Clear uploads button
-            if st.button("🗑️ Clear Uploads", key="clear_uploads_btn", use_container_width=True):
-                st.session_state.reliabot_uploads = []
-                st.session_state.pending_autofill = None
-                st.session_state.pending_fill_proposal = False
-                st.rerun()
-        
-        # Display chat messages in sidebar
-        chat_container = st.container(height=400)
+        # Chat messages container
+        chat_container = st.container(height=350)
         with chat_container:
             for message in st.session_state.reliabot_messages:
                 with st.chat_message(message["role"]):
                     if message["role"] == "assistant":
-                        # Use mathematical rendering for formulas
                         ai_assistant._render_mathematical_response(message["content"])
                     else:
                         st.markdown(message["content"])
         
-        # Chat input in sidebar
-        if prompt := st.chat_input("Ask Reliabot...", key="reliabot_sidebar_input"):
+        # Attachment panel (toggleable like Replit)
+        if st.session_state.show_attachment_panel:
+            with st.container():
+                st.markdown("##### 📎 Attach Files")
+                
+                uploaded_file = st.file_uploader(
+                    "Choose file",
+                    type=['pdf', 'docx', 'doc', 'xlsx', 'xls', 'csv', 'txt'],
+                    help="PDF, Word, Excel, CSV, Text (Max 10MB)",
+                    label_visibility="collapsed",
+                    key="reliabot_file_upload"
+                )
+                
+                if uploaded_file:
+                    file_size_mb = uploaded_file.size / (1024 * 1024)
+                    if file_size_mb > 10:
+                        st.error(f"File too large ({file_size_mb:.1f}MB). Max 10MB.")
+                    else:
+                        st.info(f"📄 {uploaded_file.name} ({file_size_mb:.2f}MB)")
+                        
+                        col1, col2 = st.columns(2)
+                        with col1:
+                            if st.button("Upload", use_container_width=True, key="upload_btn"):
+                                result = ai_assistant.upload_file_to_reliabot(
+                                    uploaded_file,
+                                    st.session_state.reliabot_thread_id
+                                )
+                                
+                                if result["error"]:
+                                    st.error(f"❌ {result['error']}")
+                                else:
+                                    upload_info = {
+                                        "filename": uploaded_file.name,
+                                        "size_mb": file_size_mb,
+                                        "type": uploaded_file.type,
+                                        "openai_file_id": result.get("file_id"),
+                                        "timestamp": result.get("timestamp")
+                                    }
+                                    st.session_state.reliabot_uploads.append(upload_info)
+                                    
+                                    if result.get("thread_id"):
+                                        st.session_state.reliabot_thread_id = result["thread_id"]
+                                    
+                                    st.session_state.pending_autofill = None
+                                    st.session_state.pending_fill_proposal = False
+                                    
+                                    st.session_state.reliabot_messages.append({
+                                        "role": "assistant",
+                                        "content": f"📎 Uploaded: **{uploaded_file.name}**"
+                                    })
+                                    st.session_state.show_attachment_panel = False
+                                    st.rerun()
+                        with col2:
+                            if st.button("Cancel", use_container_width=True):
+                                st.session_state.show_attachment_panel = False
+                                st.rerun()
+                
+                # Show uploaded files
+                if st.session_state.reliabot_uploads:
+                    st.markdown("**Attached:**")
+                    for idx, upload in enumerate(st.session_state.reliabot_uploads):
+                        col1, col2 = st.columns([4, 1])
+                        with col1:
+                            st.caption(f"📄 {upload['filename']}")
+                        with col2:
+                            if st.button("×", key=f"remove_{idx}", help="Remove"):
+                                st.session_state.reliabot_uploads.pop(idx)
+                                st.rerun()
+        
+        # Bottom action bar with attachment button + chat input
+        input_col1, input_col2 = st.columns([1, 9])
+        
+        with input_col1:
+            # Attachment toggle button (like Replit's paperclip)
+            if st.button("📎", key="attach_btn", help="Attach files", use_container_width=True):
+                st.session_state.show_attachment_panel = not st.session_state.show_attachment_panel
+                st.rerun()
+        
+        # Chat input
+        with input_col2:
+            pass  # Input will be placed outside columns for full width
+    
+    # Chat input (full width, styled like Replit)
+    with st.sidebar:
+        if prompt := st.chat_input("Message Reliabot...", key="reliabot_input"):
             # Add user message
             st.session_state.reliabot_messages.append({"role": "user", "content": prompt})
             
@@ -493,15 +440,69 @@ If no relevant data is available, politely explain what information you need.
             
             st.rerun()
         
-        # Clear conversation button in sidebar
-        col1, col2 = st.columns([1, 1])
-        with col1:
-            if st.button("🗑️ Clear", use_container_width=True, key="clear_reliabot_sidebar"):
+        # Quick Action Buttons (Build-style, like Replit)
+        st.markdown("---")
+        
+        # Only show quick actions if there are uploaded files
+        if st.session_state.reliabot_uploads:
+            st.caption("**Quick Actions**")
+            
+            action_col1, action_col2, action_col3 = st.columns(3)
+            
+            with action_col1:
+                if st.button("⚡ FMEA", use_container_width=True, key="quick_fmea", help="Extract FMEA data"):
+                    if st.session_state.reliabot_thread_id:
+                        with st.spinner("Extracting..."):
+                            result = ai_assistant.extract_fmea_data_simple(st.session_state.reliabot_thread_id)
+                            if result.get("data"):
+                                from datetime import datetime
+                                st.session_state.autofill_payloads["fmea"] = {
+                                    "data": result["data"],
+                                    "timestamp": datetime.now().isoformat(),
+                                    "source": "Quick action",
+                                    "warnings": result.get("warnings", [])
+                                }
+                                st.session_state.reliabot_messages.append({
+                                    "role": "assistant",
+                                    "content": "✅ FMEA data ready! Check **FMEA Generator**."
+                                })
+                                st.rerun()
+            
+            with action_col2:
+                if st.button("⚡ RCM", use_container_width=True, key="quick_rcm", help="Extract RCM data"):
+                    if st.session_state.reliabot_thread_id:
+                        with st.spinner("Extracting..."):
+                            result = ai_assistant.extract_rcm_data_simple(st.session_state.reliabot_thread_id)
+                            if result.get("data"):
+                                from datetime import datetime
+                                st.session_state.autofill_payloads["rcm"] = {
+                                    "data": result["data"],
+                                    "timestamp": datetime.now().isoformat(),
+                                    "source": "Quick action",
+                                    "warnings": result.get("warnings", [])
+                                }
+                                st.session_state.reliabot_messages.append({
+                                    "role": "assistant",
+                                    "content": "✅ RCM data ready! Check **RCM Generator**."
+                                })
+                                st.rerun()
+            
+            with action_col3:
+                if st.button("🗑️", use_container_width=True, key="quick_clear", help="Clear uploads"):
+                    st.session_state.reliabot_uploads = []
+                    st.session_state.pending_autofill = None
+                    st.session_state.pending_fill_proposal = False
+                    st.rerun()
+        
+        # Bottom controls
+        ctrl_col1, ctrl_col2 = st.columns(2)
+        with ctrl_col1:
+            if st.button("Clear Chat", use_container_width=True, key="clear_chat"):
                 st.session_state.reliabot_messages = []
                 st.session_state.reliabot_thread_id = None
                 st.rerun()
-        with col2:
-            if st.button("➕ Custom", use_container_width=True, key="custom_assistant_link"):
+        with ctrl_col2:
+            if st.button("Custom AI", use_container_width=True, key="custom_ai"):
                 st.session_state.show_custom_assistant = True
                 st.rerun()
     
