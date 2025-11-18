@@ -537,6 +537,115 @@ class AuthenticationManager:
             return False, f"Failed to update admin status: {str(e)}"
         finally:
             session.close()
+    
+    def admin_set_password(self, user_email: str, new_password: str) -> Tuple[bool, str]:
+        """Admin: Set custom password for user"""
+        session = get_session()
+        try:
+            user = session.query(User).filter_by(email=user_email.lower().strip()).first()
+            if not user:
+                return False, "User not found"
+            
+            # Validate password
+            if len(new_password) < 4:
+                return False, "Password must be at least 4 characters long"
+            
+            # Set new password
+            user.password_hash = self.hash_password(new_password)
+            user.password_updated_at = datetime.utcnow()
+            
+            session.commit()
+            
+            logger.info(f"Admin set custom password for user: {user.email}")
+            return True, "Password updated successfully"
+            
+        except Exception as e:
+            session.rollback()
+            logger.error(f"Admin set password error: {str(e)}")
+            return False, f"Failed to set password: {str(e)}"
+        finally:
+            session.close()
+    
+    def admin_delete_user(self, user_email: str) -> Tuple[bool, str]:
+        """Admin: Delete user permanently"""
+        session = get_session()
+        try:
+            user = session.query(User).filter_by(email=user_email.lower().strip()).first()
+            if not user:
+                return False, "User not found"
+            
+            # Prevent self-deletion
+            if hasattr(st.session_state, 'auth_user') and st.session_state.auth_user:
+                if st.session_state.auth_user.get('email') == user.email:
+                    return False, "Cannot delete your own account"
+            
+            user_email_copy = user.email
+            session.delete(user)
+            session.commit()
+            
+            logger.info(f"Admin deleted user: {user_email_copy}")
+            return True, f"User {user_email_copy} deleted successfully"
+            
+        except Exception as e:
+            session.rollback()
+            logger.error(f"Admin delete user error: {str(e)}")
+            return False, f"Failed to delete user: {str(e)}"
+        finally:
+            session.close()
+    
+    def admin_bulk_deactivate(self, user_emails: list) -> Tuple[bool, str, int]:
+        """Admin: Deactivate multiple users at once"""
+        session = get_session()
+        try:
+            count = 0
+            for email in user_emails:
+                user = session.query(User).filter_by(email=email.lower().strip()).first()
+                if user:
+                    user.is_active = False
+                    count += 1
+            
+            session.commit()
+            
+            logger.info(f"Admin bulk deactivated {count} users")
+            return True, f"Successfully deactivated {count} user(s)", count
+            
+        except Exception as e:
+            session.rollback()
+            logger.error(f"Admin bulk deactivate error: {str(e)}")
+            return False, f"Failed to deactivate users: {str(e)}", 0
+        finally:
+            session.close()
+    
+    def admin_bulk_delete(self, user_emails: list) -> Tuple[bool, str, int]:
+        """Admin: Delete multiple users at once"""
+        session = get_session()
+        try:
+            # Prevent self-deletion
+            current_email = None
+            if hasattr(st.session_state, 'auth_user') and st.session_state.auth_user:
+                current_email = st.session_state.auth_user.get('email')
+            
+            count = 0
+            for email in user_emails:
+                if email == current_email:
+                    continue  # Skip current user
+                
+                user = session.query(User).filter_by(email=email.lower().strip()).first()
+                if user:
+                    session.delete(user)
+                    count += 1
+            
+            session.commit()
+            
+            logger.info(f"Admin bulk deleted {count} users")
+            return True, f"Successfully deleted {count} user(s)", count
+            
+        except Exception as e:
+            session.rollback()
+            logger.error(f"Admin bulk delete error: {str(e)}")
+            return False, f"Failed to delete users: {str(e)}", 0
+        finally:
+            session.close()
 
 def is_authenticated() -> bool:
     """Check if user is authenticated"""
