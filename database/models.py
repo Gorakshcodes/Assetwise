@@ -292,12 +292,15 @@ class User(Base):
     password_hash = Column(String(255))
     is_verified = Column(Boolean, default=False)
     is_active = Column(Boolean, default=True)
+    is_admin = Column(Boolean, default=False)  # Admin privilege flag
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
     last_login_at = Column(DateTime)
+    password_updated_at = Column(DateTime)  # Track last password change
     
     # Relationships
     verification_tokens = relationship("EmailVerificationToken", back_populates="user", cascade="all, delete-orphan")
+    password_reset_tokens = relationship("PasswordResetToken", back_populates="user", cascade="all, delete-orphan")
 
 class EmailVerificationToken(Base):
     __tablename__ = 'email_verification_tokens'
@@ -311,6 +314,20 @@ class EmailVerificationToken(Base):
     
     # Relationships
     user = relationship("User", back_populates="verification_tokens")
+
+class PasswordResetToken(Base):
+    __tablename__ = 'password_reset_tokens'
+    
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey('users.id'), nullable=False)
+    token_hash = Column(String(255), unique=True, nullable=False, index=True)
+    expires_at = Column(DateTime, nullable=False, index=True)
+    consumed_at = Column(DateTime)
+    requested_from_ip = Column(String(50))  # Track IP for security
+    created_at = Column(DateTime, default=datetime.utcnow)
+    
+    # Relationships
+    user = relationship("User", back_populates="password_reset_tokens")
 
 def get_engine():
     """Get database engine using environment variables"""

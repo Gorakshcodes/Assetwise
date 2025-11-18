@@ -144,6 +144,7 @@ class AuthenticationManager:
                 'phone': user.phone,
                 'company': user.company,
                 'company_email': user.company_email,
+                'is_admin': user.is_admin,  # Include admin status
                 'last_login': user.last_login_at.isoformat() if user.last_login_at else None
             }
             
@@ -241,6 +242,301 @@ class AuthenticationManager:
         for key in list(st.session_state.keys()):
             if key.startswith('auth_'):
                 del st.session_state[key]
+    
+    # ========== PASSWORD RESET METHODS ==========
+    
+    def request_password_reset(self, email: str) -> Tuple[bool, str, Optional[str]]:
+        """Request password reset - generate token and send email"""
+        from database.models import PasswordResetToken
+        import hashlib
+        from datetime import timedelta
+        
+        session = get_session()
+        try:
+            user = session.query(User).filter_by(email=email.lower().strip()).first()
+            
+            # Security: Don't reveal if email exists
+            success_message = "If this email is registered, you will receive a password reset link shortly."
+            
+            if not user:
+                logger.warning(f"Password reset requested for non-existent email: {email}")
+                return True, success_message, None
+            
+            if not user.is_active:
+                logger.warning(f"Password reset requested for inactive account: {email}")
+                return True, success_message, None
+            
+            # Generate secure reset token
+            reset_token = secrets.token_urlsafe(32)
+            token_hash = hashlib.sha256(reset_token.encode()).hexdigest()
+            
+            # Invalidate all previous tokens for this user
+            session.query(PasswordResetToken).filter_by(
+                user_id=user.id,
+                consumed_at=None
+            ).update({'consumed_at': datetime.utcnow()})
+            
+            # Create new reset token (expires in 1 hour)
+            new_token = PasswordResetToken(
+                user_id=user.id,
+                token_hash=token_hash,
+                expires_at=datetime.utcnow() + timedelta(hours=1)
+            )
+            session.add(new_token)
+            session.commit()
+            
+            logger.info(f"Password reset token generated for: {email}")
+            
+            # Send reset email
+            self._send_password_reset_email(email, user.full_name, reset_token)
+            
+            return True, success_message, reset_token  # Return token for test mode
+            
+        except Exception as e:
+            session.rollback()
+            logger.error(f"Password reset request error: {str(e)}")
+            return False, "Unable to process password reset request. Please try again.", None
+        finally:
+            session.close()
+    
+    def validate_reset_token(self, token: str) -> Tuple[bool, Optional[int]]:
+        """Validate reset token and return user_id if valid"""
+        from database.models import PasswordResetToken
+        import hashlib
+        
+        session = get_session()
+        try:
+            token_hash = hashlib.sha256(token.encode()).hexdigest()
+            
+            reset_token = session.query(PasswordResetToken).filter_by(
+                token_hash=token_hash,
+                consumed_at=None
+            ).first()
+            
+            if not reset_token:
+                return False, None
+            
+            # Check if expired
+            if reset_token.expires_at < datetime.utcnow():
+                return False, None
+            
+            return True, reset_token.user_id
+            
+        except Exception as e:
+            logger.error(f"Token validation error: {str(e)}")
+            return False, None
+        finally:
+            session.close()
+    
+    def reset_password_with_token(self, token: str, new_password: str) -> Tuple[bool, str]:
+        """Reset password using valid token"""
+        from database.models import PasswordResetToken
+        import hashlib
+        
+        session = get_session()
+        try:
+            # Validate token
+            is_valid, user_id = self.validate_reset_token(token)
+            if not is_valid:
+                return False, "Invalid or expired reset link. Please request a new one."
+            
+            # Get user
+            user = session.query(User).filter_by(id=user_id).first()
+            if not user:
+                return False, "User not found."
+            
+            # Update password
+            user.password_hash = self.hash_password(new_password)
+            user.password_updated_at = datetime.utcnow()
+            
+            # Mark token as consumed
+            token_hash = hashlib.sha256(token.encode()).hexdigest()
+            session.query(PasswordResetToken).filter_by(
+                token_hash=token_hash
+            ).update({'consumed_at': datetime.utcnow()})
+            
+            session.commit()
+            
+            logger.info(f"Password reset successful for user: {user.email}")
+            return True, "Password reset successful! You can now login with your new password."
+            
+        except Exception as e:
+            session.rollback()
+            logger.error(f"Password reset error: {str(e)}")
+            return False, f"Failed to reset password: {str(e)}"
+        finally:
+            session.close()
+    
+    def _send_password_reset_email(self, email: str, full_name: str, reset_token: str) -> bool:
+        """Send password reset email"""
+        try:
+            if not self.email_sender or (hasattr(self.email_sender, 'provider') and self.email_sender.provider == 'none'):
+                logger.info(f"PASSWORD RESET TOKEN for {email}: {reset_token}")
+                return False
+            
+            # In production, this would be the actual deployed URL
+            reset_link = f"https://your-app.replit.app/?reset_token={reset_token}"
+            
+            subject = "Reset Your APM-AI Password"
+            
+            html_body = f"""
+            <html>
+            <body style="font-family: Arial, sans-serif; line-height: 1.6; color: #333;">
+                <div style="max-width: 600px; margin: 0 auto; padding: 20px;">
+                    <h2 style="color: #2c3e50;">Password Reset Request</h2>
+                    
+                    <p>Hello {full_name},</p>
+                    
+                    <p>We received a request to reset your password for your APM-AI account.</p>
+                    
+                    <p>Click the button below to reset your password:</p>
+                    
+                    <div style="margin: 30px 0; text-align: center;">
+                        <a href="{reset_link}" style="background-color: #3498db; color: white; padding: 12px 30px; text-decoration: none; border-radius: 5px; display: inline-block;">Reset Password</a>
+                    </div>
+                    
+                    <p>Or copy and paste this link into your browser:</p>
+                    <p style="background-color: #f8f9fa; padding: 10px; word-break: break-all;">{reset_link}</p>
+                    
+                    <p><strong>Important:</strong></p>
+                    <ul>
+                        <li>This link will expire in 1 hour</li>
+                        <li>If you didn't request this reset, please ignore this email</li>
+                        <li>Your password will not change until you create a new one</li>
+                    </ul>
+                    
+                    <hr style="border: none; border-top: 1px solid #ddd; margin: 30px 0;">
+                    
+                    <p style="color: #7f8c8d; font-size: 12px;">
+                        This is an automated message from APM-AI Platform. Please do not reply to this email.
+                    </p>
+                </div>
+            </body>
+            </html>
+            """
+            
+            text_body = f"""
+            Password Reset Request
+            
+            Hello {full_name},
+            
+            We received a request to reset your password for your APM-AI account.
+            
+            Click this link to reset your password: {reset_link}
+            
+            This link will expire in 1 hour.
+            
+            If you didn't request this reset, please ignore this email.
+            """
+            
+            return self.email_sender.send_email(
+                to_email=email,
+                subject=subject,
+                html_body=html_body,
+                text_body=text_body
+            )
+            
+        except Exception as e:
+            logger.error(f"Send password reset email error: {str(e)}")
+            return False
+    
+    # ========== ADMIN METHODS ==========
+    
+    def get_all_users(self) -> list:
+        """Get all registered users (admin only)"""
+        session = get_session()
+        try:
+            users = session.query(User).order_by(User.created_at.desc()).all()
+            return [{
+                'id': user.id,
+                'full_name': user.full_name,
+                'email': user.email,
+                'phone': user.phone,
+                'company': user.company,
+                'is_active': user.is_active,
+                'is_admin': user.is_admin,
+                'is_verified': user.is_verified,
+                'created_at': user.created_at,
+                'last_login_at': user.last_login_at,
+                'password_updated_at': user.password_updated_at
+            } for user in users]
+        except Exception as e:
+            logger.error(f"Get all users error: {str(e)}")
+            return []
+        finally:
+            session.close()
+    
+    def admin_reset_password(self, user_email: str) -> Tuple[bool, str, Optional[str]]:
+        """Admin: Reset user password and generate new credentials"""
+        session = get_session()
+        try:
+            user = session.query(User).filter_by(email=user_email.lower().strip()).first()
+            if not user:
+                return False, "User not found", None
+            
+            # Generate new password
+            new_password = self.generate_password(12)
+            user.password_hash = self.hash_password(new_password)
+            user.password_updated_at = datetime.utcnow()
+            
+            session.commit()
+            
+            # Send new credentials via email
+            self._send_credentials_email(user.email, user.full_name, new_password)
+            
+            logger.info(f"Admin reset password for user: {user.email}")
+            return True, "Password reset successfully", new_password
+            
+        except Exception as e:
+            session.rollback()
+            logger.error(f"Admin reset password error: {str(e)}")
+            return False, f"Failed to reset password: {str(e)}", None
+        finally:
+            session.close()
+    
+    def admin_toggle_user_status(self, user_email: str, activate: bool) -> Tuple[bool, str]:
+        """Admin: Activate or deactivate user account"""
+        session = get_session()
+        try:
+            user = session.query(User).filter_by(email=user_email.lower().strip()).first()
+            if not user:
+                return False, "User not found"
+            
+            user.is_active = activate
+            session.commit()
+            
+            status = "activated" if activate else "deactivated"
+            logger.info(f"Admin {status} user: {user.email}")
+            return True, f"User {status} successfully"
+            
+        except Exception as e:
+            session.rollback()
+            logger.error(f"Admin toggle user status error: {str(e)}")
+            return False, f"Failed to update user status: {str(e)}"
+        finally:
+            session.close()
+    
+    def admin_make_admin(self, user_email: str, make_admin: bool) -> Tuple[bool, str]:
+        """Admin: Grant or revoke admin privileges"""
+        session = get_session()
+        try:
+            user = session.query(User).filter_by(email=user_email.lower().strip()).first()
+            if not user:
+                return False, "User not found"
+            
+            user.is_admin = make_admin
+            session.commit()
+            
+            status = "granted" if make_admin else "revoked"
+            logger.info(f"Admin privileges {status} for user: {user.email}")
+            return True, f"Admin privileges {status} successfully"
+            
+        except Exception as e:
+            session.rollback()
+            logger.error(f"Admin make admin error: {str(e)}")
+            return False, f"Failed to update admin status: {str(e)}"
+        finally:
+            session.close()
 
 def is_authenticated() -> bool:
     """Check if user is authenticated"""

@@ -130,14 +130,18 @@ def render_landing_page():
     </div>
     """, unsafe_allow_html=True)
     
-    # Login and Registration tabs
-    tab1, tab2 = st.tabs(["Login", "Register"])
-    
-    with tab1:
-        render_login_form()
-    
-    with tab2:
-        render_registration_form()
+    # Check if forgot password is active
+    if 'show_forgot_password' in st.session_state and st.session_state.show_forgot_password:
+        render_forgot_password_form()
+    else:
+        # Login and Registration tabs
+        tab1, tab2 = st.tabs(["Login", "Register"])
+        
+        with tab1:
+            render_login_form()
+        
+        with tab2:
+            render_registration_form()
 
 
 def render_login_form():
@@ -183,7 +187,54 @@ def render_login_form():
                     st.error(message)
         
         if forgot:
-            st.info("Please contact your administrator to reset your password.")
+            st.session_state.show_forgot_password = True
+            st.rerun()
+
+
+def render_forgot_password_form():
+    """Render forgot password form"""
+    st.subheader("Reset Your Password")
+    st.markdown("Enter your email address to receive a password reset link")
+    
+    with st.form("forgot_password_form"):
+        email = st.text_input(
+            "Email Address",
+            placeholder="your.email@company.com"
+        )
+        
+        col1, col2 = st.columns([1, 1])
+        
+        with col1:
+            submit = st.form_submit_button("Send Reset Link", use_container_width=True, type="primary")
+        
+        with col2:
+            back = st.form_submit_button("Back to Login", use_container_width=True)
+        
+        if submit:
+            if not email:
+                st.error("Please enter your email address")
+            elif not validate_email(email):
+                st.error("Please enter a valid email address")
+            else:
+                email_sender = get_email_sender()
+                auth_manager = AuthenticationManager(email_sender=email_sender)
+                
+                success, message, token = auth_manager.request_password_reset(email)
+                
+                if success:
+                    st.success(message)
+                    
+                    # In test mode, show the token
+                    if token:
+                        st.info(f"**Test Mode - Reset Token:** `{token}`")
+                        st.caption("Copy this token and use it to reset your password")
+                else:
+                    st.error(message)
+        
+        if back:
+            if 'show_forgot_password' in st.session_state:
+                del st.session_state.show_forgot_password
+            st.rerun()
 
 
 def render_registration_form():

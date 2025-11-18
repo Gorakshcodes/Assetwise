@@ -13,6 +13,7 @@ from modules.sap_integration import SAPIntegration
 from modules.project_reliability_support import ProjectReliabilitySupport
 from modules.landing_page import render_landing_page
 from modules.auth import is_authenticated, get_current_user, AuthenticationManager
+from modules.admin_panel import render_admin_panel
 from utils.database import DatabaseManager
 from utils.email_sender import get_email_sender
 from database.init_db import initialize_database
@@ -129,21 +130,29 @@ def main():
     
     # Main navigation menu
     st.sidebar.subheader("📋 Main Menu")
+    
+    # Build menu options based on admin status
+    menu_options = [
+        "🏠 Dashboard",
+        "🏗️ Project Reliability Support",
+        "⚠️ FMEA Generator",
+        "🔧 RCM Generator",
+        "🔍 Equipment Criticality",
+        "🔧 PM Optimization", 
+        "📊 Bad Actor Analysis",
+        "🔬 Root Cause Analysis",
+        "📁 Data Management",
+        "🔗 SAP Integration",
+        "📈 Reports & Analytics"
+    ]
+    
+    # Add Admin Panel option for admin users
+    if current_user and current_user.get('is_admin', False):
+        menu_options.insert(0, "🔐 Admin Panel")
+    
     page = st.sidebar.selectbox(
         "Navigate to:",
-        [
-            "🏠 Dashboard",
-            "🏗️ Project Reliability Support",
-            "⚠️ FMEA Generator",
-            "🔧 RCM Generator",
-            "🔍 Equipment Criticality",
-            "🔧 PM Optimization", 
-            "📊 Bad Actor Analysis",
-            "🔬 Root Cause Analysis",
-            "📁 Data Management",
-            "🔗 SAP Integration",
-            "📈 Reports & Analytics"
-        ],
+        menu_options,
         label_visibility="collapsed"
     )
     
@@ -674,7 +683,10 @@ If no relevant data is available, politely explain what information you need.
     
     # ========== MAIN CONTENT AREA ==========
     # Main content area for different pages
-    if page == "🏠 Dashboard":
+    if page == "🔐 Admin Panel":
+        render_admin_panel()
+    
+    elif page == "🏠 Dashboard":
         dashboard = Dashboard(db_manager)
         dashboard.render()
     
