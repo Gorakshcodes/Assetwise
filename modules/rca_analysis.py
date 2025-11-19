@@ -6,6 +6,8 @@ from plotly.subplots import make_subplots
 import json
 from datetime import datetime, timedelta
 from typing import Dict, List, Any
+from io import BytesIO
+from modules.pdf_generator import PDFReportGenerator
 
 class RCAAnalysis:
     def __init__(self, db_manager, ai_assistant):
@@ -1387,8 +1389,13 @@ class RCAAnalysis:
                 if st.button(f"View Details", key=f"view_{rca['id']}"):
                     self._display_rca_details(rca['id'])
                 
-                if st.button(f"Update Status", key=f"status_{rca['id']}"):
-                    self._update_rca_status(rca['id'])
+                col_btn1, col_btn2 = st.columns(2)
+                with col_btn1:
+                    if st.button(f"Update", key=f"status_{rca['id']}", use_container_width=True):
+                        self._update_rca_status(rca['id'])
+                with col_btn2:
+                    if st.button(f"📑 PDF", key=f"pdf_{rca['id']}", use_container_width=True):
+                        self._export_rca_to_pdf(rca['id'])
     
     def _display_equipment_failure_templates(self):
         """Display equipment failure RCA templates"""
@@ -1468,6 +1475,45 @@ class RCAAnalysis:
     def _update_rca_status(self, rca_id: int):
         """Update RCA status"""
         st.info(f"Status update for RCA ID {rca_id} would be implemented here.")
+    
+    def _export_rca_to_pdf(self, rca_id: int):
+        """Export RCA to PDF format with comprehensive details"""
+        try:
+            # Get RCA data
+            query = """
+            SELECT rca.*, e.tag_number as equipment_tag, e.equipment_type
+            FROM root_cause_analyses rca
+            LEFT JOIN equipment e ON rca.equipment_id = e.id
+            WHERE rca.id = %s
+            """
+            rcas = self.db_manager.fetch_data(query, (rca_id,))
+            
+            if not rcas:
+                st.warning("RCA not found")
+                return
+            
+            rca = rcas[0]
+            
+            # Generate PDF using PDF generator
+            pdf_generator = PDFReportGenerator()
+            pdf_buffer = pdf_generator.generate_rca_report(rca)
+            
+            # Provide download
+            filename = f"RCA_Report_{rca.get('equipment_tag', 'Unknown')}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.pdf"
+            
+            st.download_button(
+                label="📥 Download PDF Report",
+                data=pdf_buffer.getvalue(),
+                file_name=filename,
+                mime="application/pdf"
+            )
+            
+            st.success(f"✅ PDF report ready for download: {filename}")
+            
+        except Exception as e:
+            st.error(f"Error exporting to PDF: {str(e)}")
+            import traceback
+            st.error(traceback.format_exc())
     
     def _parse_uploaded_documents(self, uploaded_files) -> List[Dict[str, str]]:
         """Parse uploaded RCA documents and extract text content"""
