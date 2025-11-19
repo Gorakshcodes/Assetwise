@@ -196,8 +196,20 @@ def render_forgot_password_form():
     """Render forgot password form"""
     st.subheader("Reset Your Password")
     
+    # Initialize session state for token display
+    if 'displayed_reset_token' not in st.session_state:
+        st.session_state.displayed_reset_token = None
+    
     # Check if we should show the reset form (after getting token)
     if 'show_reset_form' in st.session_state and st.session_state.show_reset_form:
+        
+        # Show the token if available
+        if st.session_state.displayed_reset_token:
+            st.success("✅ Password reset token generated successfully!")
+            st.info(f"**Your Reset Token:** `{st.session_state.displayed_reset_token}`")
+            st.caption("Copy the token above and paste it below")
+            st.markdown("---")
+        
         st.markdown("Enter your reset token and new password")
         
         with st.form("password_reset_form"):
@@ -291,16 +303,13 @@ def render_forgot_password_form():
                     success, message, token = auth_manager.request_password_reset(email)
                     
                     if success:
-                        st.success(message)
-                        
-                        # In test mode, show the token
+                        # In test mode, store and show the token
                         if token:
-                            st.info(f"**Test Mode - Reset Token:** `{token}`")
-                            st.caption("Copy this token and paste it in the next form")
-                        
-                        # Show the reset form
-                        st.session_state.show_reset_form = True
-                        st.rerun()
+                            st.session_state.displayed_reset_token = token
+                            st.session_state.show_reset_form = True
+                            st.rerun()
+                        else:
+                            st.success(message)
                     else:
                         st.error(message)
             
