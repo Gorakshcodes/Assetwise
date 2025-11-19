@@ -1,6 +1,7 @@
 import streamlit as st
 from modules.auth import AuthenticationManager, is_authenticated
 from utils.email_sender import get_email_sender
+import time
 
 
 def validate_email(email: str) -> bool:
@@ -194,47 +195,119 @@ def render_login_form():
 def render_forgot_password_form():
     """Render forgot password form"""
     st.subheader("Reset Your Password")
-    st.markdown("Enter your email address to receive a password reset link")
     
-    with st.form("forgot_password_form"):
-        email = st.text_input(
-            "Email Address",
-            placeholder="your.email@company.com"
-        )
+    # Check if we should show the reset form (after getting token)
+    if 'show_reset_form' in st.session_state and st.session_state.show_reset_form:
+        st.markdown("Enter your reset token and new password")
         
-        col1, col2 = st.columns([1, 1])
-        
-        with col1:
-            submit = st.form_submit_button("Send Reset Link", use_container_width=True, type="primary")
-        
-        with col2:
-            back = st.form_submit_button("Back to Login", use_container_width=True)
-        
-        if submit:
-            if not email:
-                st.error("Please enter your email address")
-            elif not validate_email(email):
-                st.error("Please enter a valid email address")
-            else:
-                email_sender = get_email_sender()
-                auth_manager = AuthenticationManager(email_sender=email_sender)
-                
-                success, message, token = auth_manager.request_password_reset(email)
-                
-                if success:
-                    st.success(message)
-                    
-                    # In test mode, show the token
-                    if token:
-                        st.info(f"**Test Mode - Reset Token:** `{token}`")
-                        st.caption("Copy this token and use it to reset your password")
+        with st.form("password_reset_form"):
+            token = st.text_input(
+                "Reset Token",
+                placeholder="Paste the token you received"
+            )
+            
+            new_password = st.text_input(
+                "New Password",
+                type="password",
+                placeholder="Enter your new password (min 4 characters)"
+            )
+            
+            confirm_password = st.text_input(
+                "Confirm Password",
+                type="password",
+                placeholder="Re-enter your new password"
+            )
+            
+            col1, col2 = st.columns([1, 1])
+            
+            with col1:
+                submit = st.form_submit_button("Reset Password", use_container_width=True, type="primary")
+            
+            with col2:
+                back = st.form_submit_button("Back", use_container_width=True)
+            
+            if submit:
+                if not token:
+                    st.error("Please enter the reset token")
+                elif not new_password:
+                    st.error("Please enter a new password")
+                elif len(new_password) < 4:
+                    st.error("Password must be at least 4 characters long")
+                elif new_password != confirm_password:
+                    st.error("Passwords do not match")
                 else:
-                    st.error(message)
+                    email_sender = get_email_sender()
+                    auth_manager = AuthenticationManager(email_sender=email_sender)
+                    
+                    success, message = auth_manager.reset_password_with_token(token, new_password)
+                    
+                    if success:
+                        st.success(f"✅ {message}")
+                        st.info("You can now login with your new password!")
+                        
+                        # Clear state and go back to login
+                        if 'show_reset_form' in st.session_state:
+                            del st.session_state.show_reset_form
+                        if 'show_forgot_password' in st.session_state:
+                            del st.session_state.show_forgot_password
+                        
+                        st.balloons()
+                        time.sleep(2)
+                        st.rerun()
+                    else:
+                        st.error(f"❌ {message}")
+            
+            if back:
+                if 'show_reset_form' in st.session_state:
+                    del st.session_state.show_reset_form
+                st.rerun()
+    else:
+        # Show request token form
+        st.markdown("Enter your email address to receive a password reset link")
         
-        if back:
-            if 'show_forgot_password' in st.session_state:
-                del st.session_state.show_forgot_password
-            st.rerun()
+        with st.form("forgot_password_form"):
+            email = st.text_input(
+                "Email Address",
+                placeholder="your.email@company.com"
+            )
+            
+            col1, col2 = st.columns([1, 1])
+            
+            with col1:
+                submit = st.form_submit_button("Send Reset Link", use_container_width=True, type="primary")
+            
+            with col2:
+                back = st.form_submit_button("Back to Login", use_container_width=True)
+            
+            if submit:
+                if not email:
+                    st.error("Please enter your email address")
+                elif not validate_email(email):
+                    st.error("Please enter a valid email address")
+                else:
+                    email_sender = get_email_sender()
+                    auth_manager = AuthenticationManager(email_sender=email_sender)
+                    
+                    success, message, token = auth_manager.request_password_reset(email)
+                    
+                    if success:
+                        st.success(message)
+                        
+                        # In test mode, show the token
+                        if token:
+                            st.info(f"**Test Mode - Reset Token:** `{token}`")
+                            st.caption("Copy this token and paste it in the next form")
+                        
+                        # Show the reset form
+                        st.session_state.show_reset_form = True
+                        st.rerun()
+                    else:
+                        st.error(message)
+            
+            if back:
+                if 'show_forgot_password' in st.session_state:
+                    del st.session_state.show_forgot_password
+                st.rerun()
 
 
 def render_registration_form():
