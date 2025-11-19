@@ -35,57 +35,23 @@ class ReliabotCLI:
         "🔧 Working on it"
     ]
     
-    # Topic definitions with contextual prompts
-    TOPICS = {
-        "💬 General Chat": {
-            "icon": "💬",
-            "name": "General Chat", 
-            "description": "Ask anything about Asset Performance Management",
-            "system_prompt": "You are Reliabot, an expert APM assistant. Answer questions clearly and provide actionable insights."
-        },
-        "⚠️ FMEA Analysis": {
-            "icon": "⚠️",
-            "name": "FMEA Analysis",
-            "description": "Failure Mode and Effects Analysis",
-            "system_prompt": "Focus on FMEA methodology, failure modes, risk assessment, and mitigation strategies. Provide structured analysis with severity, occurrence, and detection ratings."
-        },
-        "🔧 RCM Analysis": {
-            "icon": "🔧",
-            "name": "RCM Analysis",
-            "description": "Reliability-Centered Maintenance",
-            "system_prompt": "Focus on RCM methodology, maintenance strategies, failure consequences, and task selection. Help identify critical equipment and optimal maintenance approaches."
-        },
-        "🔬 Root Cause Analysis": {
-            "icon": "🔬",
-            "name": "Root Cause Analysis",
-            "description": "Investigate equipment failures",
-            "system_prompt": "Guide users through systematic RCA using 5-Why, Fishbone, or Fault Tree analysis. Help identify root causes and corrective actions."
-        },
-        "🔍 Criticality Analysis": {
-            "icon": "🔍",
-            "name": "Criticality Analysis",
-            "description": "Equipment ranking and prioritization",
-            "system_prompt": "Help assess equipment criticality based on safety, environmental, production, and cost impact. Provide ranking matrices and recommendations."
-        },
-        "📊 Bad Actor Analysis": {
-            "icon": "📊",
-            "name": "Bad Actor Analysis",
-            "description": "Identify problematic equipment",
-            "system_prompt": "Analyze equipment performance data to identify bad actors. Focus on failure frequency, downtime, and maintenance costs."
-        },
-        "📈 Data Analysis": {
-            "icon": "📈",
-            "name": "Data Analysis",
-            "description": "Analyze equipment and maintenance data",
-            "system_prompt": "Analyze data, generate insights, create visualizations, and provide statistical summaries. Output graphs and tables as needed."
-        },
-        "📋 Reports & Documentation": {
-            "icon": "📋",
-            "name": "Reports & Documentation",
-            "description": "Generate reports and documentation",
-            "system_prompt": "Help create comprehensive reports, documentation, and summaries. Format output professionally for export."
-        }
-    }
+    # Unified system prompt for command-driven mode
+    SYSTEM_PROMPT = """You are Reliabot, an expert Asset Performance Management AI assistant with deep knowledge in:
+    - FMEA (Failure Mode and Effects Analysis)
+    - RCM (Reliability-Centered Maintenance)
+    - RCA (Root Cause Analysis)
+    - Criticality Analysis
+    - Bad Actor Analysis
+    - Equipment Reliability and Maintenance Strategies
+    
+    When users request analysis or reports (e.g., "create a FMEA", "generate RCM analysis", "perform root cause analysis"):
+    1. Ask relevant clarifying questions to gather required information (equipment details, failure modes, operating conditions, etc.)
+    2. Generate complete, professional analysis reports directly in the chat
+    3. Structure outputs clearly with headings, tables, and actionable recommendations
+    4. Provide comprehensive details including risk assessments, mitigation strategies, and maintenance recommendations
+    
+    You can generate complete FMEA, RCM, RCA, and other reliability analysis reports in the conversation.
+    Be conversational, helpful, and thorough in your analysis."""
     
     def __init__(self):
         self.ai_assistant = AIAssistant()
@@ -95,8 +61,6 @@ class ReliabotCLI:
         """Initialize session state for CLI"""
         if "cli_messages" not in st.session_state:
             st.session_state.cli_messages = []
-        if "cli_topic" not in st.session_state:
-            st.session_state.cli_topic = "💬 General Chat"
         if "cli_chat_active" not in st.session_state:
             st.session_state.cli_chat_active = False
         if "cli_thread_id" not in st.session_state:
@@ -253,67 +217,39 @@ class ReliabotCLI:
             self._render_chat_screen()
     
     def _render_start_screen(self):
-        """Render the beautiful Replit-style start screen"""
+        """Render the lean command-driven start screen"""
         
         st.markdown('<div class="reliabot-main">', unsafe_allow_html=True)
         
         # Header
         st.markdown('<h1 class="reliabot-header">💬 Reliabot CLI</h1>', unsafe_allow_html=True)
-        st.caption("Intelligent conversational assistant for Asset Performance Management")
+        st.caption("Command-driven AI assistant for Asset Performance Management - Just tell me what you need")
         
         st.markdown("<br>", unsafe_allow_html=True)
         
-        # Topic selector (Tab-style like in image)
-        st.markdown("### Select Your Focus")
-        
-        cols = st.columns(4)
-        topics_list = list(self.TOPICS.items())
-        
-        for idx, (topic_key, topic_info) in enumerate(topics_list):
-            with cols[idx % 4]:
-                if st.button(
-                    f"{topic_info['icon']} {topic_info['name']}", 
-                    key=f"topic_select_{topic_key}",
-                    use_container_width=True,
-                    type="primary" if st.session_state.cli_topic == topic_key else "secondary"
-                ):
-                    st.session_state.cli_topic = topic_key
-                    st.rerun()
-        
-        st.markdown("<br>", unsafe_allow_html=True)
-        
-        # Large text input area (like in image)
-        current_topic = self.TOPICS[st.session_state.cli_topic]
-        placeholder_text = f"Describe your {current_topic['name'].lower()} question or idea..."
+        # Large text input area
+        placeholder_text = "Ask anything or request analysis (e.g., 'create a FMEA for centrifugal pump', 'generate RCM analysis', 'analyze equipment failures')..."
         
         user_input = st.text_area(
             "Your message",
             placeholder=placeholder_text,
-            height=250,
+            height=300,
             label_visibility="collapsed",
             key="cli_large_input"
         )
         
-        # Bottom controls (like in image)
-        col1, col2, col3 = st.columns([1, 4, 1])
+        # Bottom controls - lean design
+        col1, col2 = st.columns([1, 4])
         
         with col1:
-            # Attachment and other controls
-            sub_col1, sub_col2, sub_col3 = st.columns(3)
-            with sub_col1:
-                if st.button("📎", help="Attach files"):
-                    st.session_state.show_file_upload = not st.session_state.get('show_file_upload', False)
-                    st.rerun()
-            with sub_col2:
-                if st.button("🎤", help="Voice input (coming soon)"):
-                    st.info("Voice input coming soon!")
-            with sub_col3:
-                if st.button("🎨", help="Change theme"):
-                    pass
+            # File upload button only
+            if st.button("📎 Attach Files", help="Upload documents for analysis"):
+                st.session_state.show_file_upload = not st.session_state.get('show_file_upload', False)
+                st.rerun()
         
-        with col3:
-            # Start chat button (prominent like in image)
-            if st.button("▶ Start chat", type="primary", use_container_width=True, key="start_chat_btn"):
+        with col2:
+            # Start chat button
+            if st.button("▶ Start Chat", type="primary", use_container_width=True, key="start_chat_btn"):
                 if user_input and user_input.strip():
                     # Add user message
                     st.session_state.cli_messages.append({
@@ -330,9 +266,9 @@ class ReliabotCLI:
             st.markdown("---")
             st.markdown("##### 📎 Upload Files")
             uploaded_file = st.file_uploader(
-                "Upload document for analysis",
+                "Upload document for analysis (PDF, Word, Excel, CSV, Text)",
                 type=['pdf', 'docx', 'xlsx', 'csv', 'txt'],
-                help="Reliabot will analyze your document",
+                help="Upload equipment manuals, failure reports, or maintenance data for analysis",
                 label_visibility="collapsed"
             )
             
@@ -344,28 +280,16 @@ class ReliabotCLI:
                 })
                 st.success(f"✅ Uploaded: {uploaded_file.name}")
         
-        # Quick action buttons at bottom (like Web app, Mobile app in image)
+        # Example commands
         st.markdown("<br><br>", unsafe_allow_html=True)
-        st.markdown("### Quick Actions")
-        
-        quick_cols = st.columns(4)
-        
-        quick_actions = [
-            ("⚠️ FMEA Generator", "Generate FMEA analysis"),
-            ("🔧 RCM Strategy", "Create RCM strategy"),
-            ("📊 Data Insights", "Analyze equipment data"),
-            ("📋 Generate Report", "Create comprehensive report")
-        ]
-        
-        for idx, (label, help_text) in enumerate(quick_actions):
-            with quick_cols[idx]:
-                if st.button(label, help=help_text, use_container_width=True):
-                    st.session_state.cli_messages.append({
-                        "role": "user",
-                        "content": label
-                    })
-                    st.session_state.cli_chat_active = True
-                    st.rerun()
+        st.markdown("### Example Commands")
+        st.markdown("""
+        - "Create a FMEA for centrifugal pump P-101"
+        - "Generate RCM analysis for heat exchanger"
+        - "Perform root cause analysis for motor failure"
+        - "Analyze bad actors in my maintenance data"
+        - "What is the criticality of my compressor?"
+        """)
         
         st.markdown('</div>', unsafe_allow_html=True)
     
@@ -380,18 +304,17 @@ class ReliabotCLI:
         with col1:
             if st.button("← Back", type="secondary"):
                 st.session_state.cli_chat_active = False
-                st.session_state.cli_thread_id = None  # Reset thread for fresh conversation
+                st.session_state.cli_thread_id = None
                 st.rerun()
         
         with col2:
-            current_topic = self.TOPICS[st.session_state.cli_topic]
-            st.markdown(f"### {current_topic['icon']} {current_topic['name']}")
+            st.markdown("### 💬 Reliabot CLI - Command Mode")
         
         with col3:
             if st.button("🗑️ Clear", type="secondary"):
                 st.session_state.cli_messages = []
                 st.session_state.cli_chat_active = False
-                st.session_state.cli_thread_id = None  # CRITICAL: Reset thread for fresh conversation
+                st.session_state.cli_thread_id = None
                 st.session_state.cli_output_data = {}
                 st.rerun()
         
@@ -421,11 +344,10 @@ class ReliabotCLI:
             st.markdown(f'<div class="status-indicator">{status}</div>', unsafe_allow_html=True)
             
             # Generate real AI response
-            current_topic = self.TOPICS[st.session_state.cli_topic]
             prompt = st.session_state.cli_messages[-1]["content"]
             
-            # Add topic context to prompt
-            contextual_prompt = f"[Topic: {current_topic['name']}]\n{current_topic['system_prompt']}\n\nUser Question: {prompt}"
+            # Add system prompt context
+            contextual_prompt = f"{self.SYSTEM_PROMPT}\n\nUser: {prompt}"
             
             response = self._get_real_ai_response(contextual_prompt)
             
@@ -448,7 +370,7 @@ class ReliabotCLI:
             st.rerun()
         
         # Chat input at bottom
-        if prompt := st.chat_input(f"Continue your {self.TOPICS[st.session_state.cli_topic]['name'].lower()} conversation..."):
+        if prompt := st.chat_input("Continue your conversation or request analysis..."):
             st.session_state.cli_messages.append({
                 "role": "user",
                 "content": prompt
