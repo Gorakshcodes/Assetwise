@@ -34,6 +34,7 @@ Preferred communication style: Simple, everyday language.
 ## Module Structure
 The application follows a modular design with specialized analysis modules:
 - **AI Assistant**: Natural language processing for user queries and intelligent recommendations
+- **Reliabot CLI**: Fullscreen conversational interface with topic-based assistance (ChatGPT/Gemini style). Features 8 specialized topics (General Chat, FMEA, RCM, RCA, Criticality, Bad Actor, Data Analysis, Reports), fullscreen mode toggle, in-chat output rendering (Plotly charts, data tables, reports), download options (PDF and CSV), and complete chat export functionality. Provides context-aware responses based on selected topic with integrated file upload support
 - **Project Reliability Support**: End-to-end project asset management from P&ID uploads to SAP integration, including AI-generated asset master data (SAP-compliant), criticality analysis, maintenance strategies (FMEA/generic), spare parts recommendations, and material master with BOM extraction from OEM manuals. Features approval workflow at each deliverable and SAP routing integration
 - **FMEA Generator**: Automated and manual FMEA creation with AI assistance and document upload capability
 - **RCM Generator**: Reliability-Centered Maintenance analysis with AI assistance and failure history document analysis
@@ -102,6 +103,7 @@ The application follows a modular design with specialized analysis modules:
 - **NumPy**: Numerical computations for statistical analysis
 - **PyPDF2**: PDF document parsing and text extraction
 - **python-docx**: Word document (DOCX) processing and content extraction
+- **ReportLab**: Professional PDF report generation for Reliabot CLI outputs and analytics exports
 - **Document Parser Module**: Custom multi-format document analysis with AI integration
 
 ## Industry Standards
