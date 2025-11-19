@@ -99,6 +99,8 @@ class ReliabotCLI:
             st.session_state.cli_topic = "💬 General Chat"
         if "cli_chat_active" not in st.session_state:
             st.session_state.cli_chat_active = False
+        if "cli_thread_id" not in st.session_state:
+            st.session_state.cli_thread_id = None
         if "cli_uploads" not in st.session_state:
             st.session_state.cli_uploads = []
         if "cli_output_data" not in st.session_state:
@@ -411,20 +413,30 @@ class ReliabotCLI:
             status = random.choice(self.STATUS_INDICATORS)
             st.markdown(f'<div class="status-indicator">{status}</div>', unsafe_allow_html=True)
             
-            # Simulate thinking time
-            time.sleep(1.5)
-            
-            # Generate response
+            # Generate real AI response
             current_topic = self.TOPICS[st.session_state.cli_topic]
             prompt = st.session_state.cli_messages[-1]["content"]
-            response = self._get_topic_aware_response(prompt, current_topic)
             
-            # Add assistant response
-            st.session_state.cli_messages.append({
-                "role": "assistant",
-                "content": response["content"],
-                "output": response.get("output")
-            })
+            # Add topic context to prompt
+            contextual_prompt = f"[Topic: {current_topic['name']}]\n{current_topic['system_prompt']}\n\nUser Question: {prompt}"
+            
+            response = self._get_real_ai_response(contextual_prompt)
+            
+            # Only add assistant response if no error occurred
+            if not response.get("error", False):
+                st.session_state.cli_messages.append({
+                    "role": "assistant",
+                    "content": response["content"],
+                    "output": response.get("output"),
+                    "payload": response.get("payload")
+                })
+            else:
+                # Show error but allow user to continue
+                st.session_state.cli_messages.append({
+                    "role": "assistant",
+                    "content": response["content"],
+                    "output": None
+                })
             
             st.rerun()
         
@@ -443,70 +455,96 @@ class ReliabotCLI:
         
         st.markdown('</div>', unsafe_allow_html=True)
     
-    def _get_topic_aware_response(self, prompt: str, topic: Dict) -> Dict:
-        """Get AI response with topic-specific context and dynamic outputs"""
+    def _get_real_ai_response(self, prompt: str) -> Dict:
+        """Get real AI response using AIAssistant chat_with_reliabot with proper thread management"""
         
-        # Detect if user wants data visualization or analysis
-        wants_viz = any(word in prompt.lower() for word in ['chart', 'graph', 'plot', 'visualize', 'show data'])
-        wants_table = any(word in prompt.lower() for word in ['table', 'list', 'summary', 'matrix'])
+        # Check if AI is enabled
+        if not self.ai_assistant.reliabot_enabled:
+            return {
+                "content": "I'm sorry, but AI features are currently unavailable. Please check your OpenAI API key configuration.",
+                "output": None,
+                "error": True
+            }
         
-        # Generate sample output for demonstration
-        output = None
-        
-        if wants_viz:
-            output = self._generate_sample_visualization(prompt)
-        elif wants_table:
-            output = self._generate_sample_table(prompt)
-        
-        # Get AI response (simplified for now - would integrate with OpenAI)
-        response_text = self._simulate_ai_response(prompt, topic["system_prompt"])
-        
-        return {
-            "content": response_text,
-            "output": output
-        }
-    
-    def _simulate_ai_response(self, prompt: str, system_context: str) -> str:
-        """Simulate AI response with topic-aware context"""
-        
-        topic = st.session_state.cli_topic
-        
-        # Topic-specific responses
-        if "FMEA" in topic:
-            return f"Based on your query about **{prompt[:50]}...**, here's a FMEA perspective:\n\n" \
-                   f"🔍 **Analysis**: I'll help you identify failure modes, assess risks, and recommend mitigation strategies.\n\n" \
-                   f"📊 For comprehensive FMEA analysis, I can help you:\n" \
-                   f"- Identify potential failure modes\n" \
-                   f"- Calculate Risk Priority Numbers (RPN)\n" \
-                   f"- Recommend detection and prevention methods\n\n" \
-                   f"Would you like me to create a detailed FMEA matrix?"
-        
-        elif "RCM" in topic:
-            return f"Regarding **{prompt[:50]}...**, let's approach this from an RCM perspective:\n\n" \
-                   f"🔧 **RCM Strategy**: I'll help determine the right maintenance approach.\n\n" \
-                   f"Key considerations:\n" \
-                   f"- Failure consequences (Safety, Environmental, Operational, Economic)\n" \
-                   f"- Applicable maintenance tasks\n" \
-                   f"- Task intervals optimization\n\n" \
-                   f"Would you like to proceed with detailed RCM analysis?"
-        
-        elif "Data Analysis" in topic:
-            return f"Analyzing **{prompt[:50]}...**\n\n" \
-                   f"📈 I can generate visualizations and statistical insights below.\n\n" \
-                   f"Available outputs:\n" \
-                   f"- Interactive charts (Plotly)\n" \
-                   f"- Data tables and matrices\n" \
-                   f"- Statistical summaries\n" \
-                   f"- Downloadable reports (PDF/CSV)\n\n" \
-                   f"See visualization below ⬇️"
-        
-        else:
-            return f"I understand you're asking about **{prompt[:50]}...**\n\n" \
-                   f"Let me help you with that. As your APM assistant, I can provide:\n" \
-                   f"- Detailed analysis and recommendations\n" \
-                   f"- Data visualizations and reports\n" \
-                   f"- Step-by-step guidance\n\n" \
-                   f"Would you like me to elaborate on any specific aspect?"
+        try:
+            # Call real AI assistant with thread management
+            # IMPORTANT: Pass existing thread_id or empty string (not None)
+            current_thread = st.session_state.get('cli_thread_id') or ""
+            
+            result = self.ai_assistant.chat_with_reliabot(
+                user_message=prompt,
+                thread_id=current_thread
+            )
+            
+            # Check for errors
+            if result.get("error"):
+                return {
+                    "content": f"I apologize, but I encountered an error: {result.get('error')}",
+                    "output": None,
+                    "error": True
+                }
+            
+            # CRITICAL FIX #1: Persist thread ID for conversation continuity
+            if result.get("thread_id"):
+                st.session_state.cli_thread_id = result["thread_id"]
+            
+            # Get response text
+            response_text = result.get("response")
+            
+            if not response_text:
+                return {
+                    "content": "I encountered an error processing your request. Please try again.",
+                    "output": None,
+                    "error": True
+                }
+            
+            # CRITICAL FIX #2: Parse payloads and structured outputs
+            # Check if response contains AUTO_FILL payloads or structured data
+            parsed_response = self.ai_assistant._parse_autofill_payload(response_text)
+            
+            human_text = parsed_response.get("human_text", response_text)
+            payload = parsed_response.get("payload")
+            
+            # CRITICAL FIX #3: Detect visualization/table intents from response
+            output = None
+            
+            # Check if user or AI response indicates need for visualization
+            wants_viz = any(word in prompt.lower() for word in ['chart', 'graph', 'plot', 'visualize', 'show data', 'show me', 'failure rate'])
+            wants_table = any(word in prompt.lower() for word in ['table', 'list', 'summary', 'matrix', 'fmea'])
+            
+            # Also check if AI suggests visualization
+            if 'visualization' in human_text.lower() or 'chart' in human_text.lower():
+                wants_viz = True
+            if 'table' in human_text.lower() or 'matrix' in human_text.lower():
+                wants_table = True
+            
+            # Generate output if requested
+            if wants_viz:
+                output = self._generate_sample_visualization(prompt)
+            elif wants_table:
+                output = self._generate_sample_table(prompt)
+            
+            # Handle form payloads if present
+            if payload:
+                st.session_state.cli_output_data[len(st.session_state.cli_messages)] = payload
+            
+            return {
+                "content": human_text,
+                "output": output,
+                "payload": payload,
+                "error": False
+            }
+            
+        except Exception as e:
+            import traceback
+            error_details = traceback.format_exc()
+            print(f"ERROR in _get_real_ai_response: {error_details}")
+            
+            return {
+                "content": f"I apologize, but I encountered an unexpected error. Please try again or rephrase your question.",
+                "output": None,
+                "error": True
+            }
     
     def _generate_sample_visualization(self, prompt: str) -> Dict:
         """Generate sample visualization"""
