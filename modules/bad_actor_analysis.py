@@ -6,6 +6,8 @@ import numpy as np
 from datetime import datetime, timedelta
 from typing import Dict, List, Any
 import json
+from io import BytesIO
+from modules.pdf_generator import PDFReportGenerator
 
 class BadActorAnalysis:
     def __init__(self, db_manager, ai_assistant):
@@ -926,6 +928,10 @@ class BadActorAnalysis:
                     bad_actors = {}
             st.metric("Bad Actors Identified", len(bad_actors))
         
+        # PDF Export button
+        if st.button("📑 Export PDF Report", key=f"export_ba_{analysis.get('id', 'analysis')}"):
+            self._export_bad_actor_to_pdf(analysis, bad_actors)
+        
         # Display bad actors
         if bad_actors:
             st.subheader("Identified Bad Actors")
@@ -948,6 +954,38 @@ class BadActorAnalysis:
                     with col2:
                         st.write(f"**Failure Frequency:** {ba.get('failure_frequency', 0)}")
                         st.write(f"**Primary Issue:** {ba.get('primary_issue', 'N/A')}")
+    
+    def _export_bad_actor_to_pdf(self, analysis: Dict, bad_actors: Dict):
+        """Export Bad Actor analysis to PDF format"""
+        try:
+            # Convert bad_actors to list format
+            bad_actor_list = []
+            for equipment_id, data in bad_actors.items():
+                bad_actor_list.append(data)
+            
+            # Sort by score
+            bad_actor_list.sort(key=lambda x: x.get('bad_actor_score', x.get('cost_impact', 0)), reverse=True)
+            
+            # Generate PDF using PDF generator
+            pdf_generator = PDFReportGenerator()
+            pdf_buffer = pdf_generator.generate_bad_actor_report(analysis, bad_actor_list)
+            
+            # Provide download
+            filename = f"BadActor_Report_{datetime.now().strftime('%Y%m%d_%H%M%S')}.pdf"
+            
+            st.download_button(
+                label="📥 Download PDF Report",
+                data=pdf_buffer.getvalue(),
+                file_name=filename,
+                mime="application/pdf"
+            )
+            
+            st.success(f"✅ PDF report ready for download: {filename}")
+            
+        except Exception as e:
+            st.error(f"Error exporting to PDF: {str(e)}")
+            import traceback
+            st.error(traceback.format_exc())
     
     def _perform_trending_analysis(self, equipment_list: List[Dict], period: str, interval: str):
         """Perform trending analysis for selected equipment"""
