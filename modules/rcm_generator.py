@@ -1239,7 +1239,13 @@ class RCMGenerator:
         try:
             # Get RCM data
             rcm_query = "SELECT * FROM rcm_analysis WHERE id = %s"
-            rcm = self.db_manager.fetch_data(rcm_query, (rcm_id,))[0]
+            rcm_data = self.db_manager.fetch_data(rcm_query, (rcm_id,))
+            
+            if not rcm_data:
+                st.warning("RCM analysis not found")
+                return
+            
+            rcm = rcm_data[0]
             
             # Get RCM items
             items_query = "SELECT * FROM rcm_items WHERE rcm_id = %s ORDER BY id"
