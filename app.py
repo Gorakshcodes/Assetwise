@@ -134,6 +134,7 @@ def main():
     # Build menu options based on admin status
     menu_options = [
         "🏠 Dashboard",
+        "💬 Reliabot CLI",
         "🏗️ Project Reliability Support",
         "⚠️ FMEA Generator",
         "🔧 RCM Generator",

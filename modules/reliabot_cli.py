@@ -1,0 +1,487 @@
+import streamlit as st
+import pandas as pd
+import plotly.express as px
+import plotly.graph_objects as go
+from typing import Dict, List, Optional
+import json
+from datetime import datetime
+from io import BytesIO
+import base64
+from reportlab.lib.pagesizes import letter
+from reportlab.lib import colors
+from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer
+from reportlab.lib.styles import getSampleStyleSheet
+from modules.ai_assistant import AIAssistant
+
+
+class ReliabotCLI:
+    """Fullscreen Reliabot CLI with topic-based conversations and in-chat outputs"""
+    
+    # Topic definitions with contextual prompts
+    TOPICS = {
+        "💬 General Chat": {
+            "icon": "💬",
+            "name": "General Chat", 
+            "description": "Ask anything about Asset Performance Management",
+            "system_prompt": "You are Reliabot, an expert APM assistant. Answer questions clearly and provide actionable insights."
+        },
+        "⚠️ FMEA Analysis": {
+            "icon": "⚠️",
+            "name": "FMEA Analysis",
+            "description": "Failure Mode and Effects Analysis",
+            "system_prompt": "Focus on FMEA methodology, failure modes, risk assessment, and mitigation strategies. Provide structured analysis with severity, occurrence, and detection ratings."
+        },
+        "🔧 RCM Analysis": {
+            "icon": "🔧",
+            "name": "RCM Analysis",
+            "description": "Reliability-Centered Maintenance",
+            "system_prompt": "Focus on RCM methodology, maintenance strategies, failure consequences, and task selection. Help identify critical equipment and optimal maintenance approaches."
+        },
+        "🔬 Root Cause Analysis": {
+            "icon": "🔬",
+            "name": "Root Cause Analysis",
+            "description": "Investigate equipment failures",
+            "system_prompt": "Guide users through systematic RCA using 5-Why, Fishbone, or Fault Tree analysis. Help identify root causes and corrective actions."
+        },
+        "🔍 Criticality Analysis": {
+            "icon": "🔍",
+            "name": "Criticality Analysis",
+            "description": "Equipment ranking and prioritization",
+            "system_prompt": "Help assess equipment criticality based on safety, environmental, production, and cost impact. Provide ranking matrices and recommendations."
+        },
+        "📊 Bad Actor Analysis": {
+            "icon": "📊",
+            "name": "Bad Actor Analysis",
+            "description": "Identify problematic equipment",
+            "system_prompt": "Analyze equipment performance data to identify bad actors. Focus on failure frequency, downtime, and maintenance costs."
+        },
+        "📈 Data Analysis": {
+            "icon": "📈",
+            "name": "Data Analysis",
+            "description": "Analyze equipment and maintenance data",
+            "system_prompt": "Analyze data, generate insights, create visualizations, and provide statistical summaries. Output graphs and tables as needed."
+        },
+        "📋 Reports & Documentation": {
+            "icon": "📋",
+            "name": "Reports & Documentation",
+            "description": "Generate reports and documentation",
+            "system_prompt": "Help create comprehensive reports, documentation, and summaries. Format output professionally for export."
+        }
+    }
+    
+    def __init__(self):
+        self.ai_assistant = AIAssistant()
+        self._initialize_session_state()
+    
+    def _initialize_session_state(self):
+        """Initialize session state for CLI"""
+        if "cli_messages" not in st.session_state:
+            st.session_state.cli_messages = []
+        if "cli_topic" not in st.session_state:
+            st.session_state.cli_topic = "💬 General Chat"
+        if "cli_fullscreen" not in st.session_state:
+            st.session_state.cli_fullscreen = False
+        if "cli_uploads" not in st.session_state:
+            st.session_state.cli_uploads = []
+        if "cli_output_data" not in st.session_state:
+            st.session_state.cli_output_data = {}
+    
+    def render(self):
+        """Main render function for Reliabot CLI"""
+        
+        # Header with fullscreen toggle
+        col1, col2, col3 = st.columns([3, 1, 1])
+        
+        with col1:
+            st.title("💬 Reliabot CLI")
+            st.caption("Intelligent conversational interface with topic-based assistance")
+        
+        with col2:
+            # Topic selector with + button
+            if st.button("➕ Select Topic", use_container_width=True, type="secondary"):
+                st.session_state.show_topic_selector = not st.session_state.get('show_topic_selector', False)
+                st.rerun()
+        
+        with col3:
+            # Fullscreen toggle
+            fullscreen_label = "Exit Fullscreen" if st.session_state.cli_fullscreen else "🖥️ Fullscreen"
+            if st.button(fullscreen_label, use_container_width=True, type="primary"):
+                st.session_state.cli_fullscreen = not st.session_state.cli_fullscreen
+                st.rerun()
+        
+        st.markdown("---")
+        
+        # Topic selector panel (ChatGPT/Gemini style)
+        if st.session_state.get('show_topic_selector', False):
+            self._render_topic_selector()
+            st.markdown("---")
+        
+        # Current topic display
+        current_topic = self.TOPICS[st.session_state.cli_topic]
+        st.info(f"{current_topic['icon']} **Active Topic:** {current_topic['name']} - {current_topic['description']}")
+        
+        # Chat container (adjust height based on fullscreen mode)
+        chat_height = 700 if st.session_state.cli_fullscreen else 450
+        
+        chat_container = st.container(height=chat_height)
+        with chat_container:
+            for idx, message in enumerate(st.session_state.cli_messages):
+                with st.chat_message(message["role"]):
+                    # Render message content
+                    if message["role"] == "assistant":
+                        self.ai_assistant._render_mathematical_response(message["content"])
+                    else:
+                        st.markdown(message["content"])
+                    
+                    # Render outputs (graphs, tables, reports)
+                    if "output" in message and message["output"]:
+                        self._render_output(message["output"], idx)
+        
+        # Chat controls
+        ctrl_col1, ctrl_col2, ctrl_col3 = st.columns([1, 1, 1])
+        
+        with ctrl_col1:
+            if st.button("🗑️ Clear Chat", use_container_width=True):
+                st.session_state.cli_messages = []
+                st.session_state.cli_output_data = {}
+                st.rerun()
+        
+        with ctrl_col2:
+            if st.button("📎 Upload File", use_container_width=True):
+                st.session_state.show_file_upload = not st.session_state.get('show_file_upload', False)
+                st.rerun()
+        
+        with ctrl_col3:
+            if st.button("📥 Export Chat", use_container_width=True):
+                self._export_chat_history()
+        
+        # File upload panel
+        if st.session_state.get('show_file_upload', False):
+            st.markdown("##### 📎 Upload Files")
+            uploaded_file = st.file_uploader(
+                "Upload document for analysis",
+                type=['pdf', 'docx', 'xlsx', 'csv', 'txt'],
+                help="Reliabot will analyze your document",
+                label_visibility="collapsed"
+            )
+            
+            if uploaded_file:
+                st.session_state.cli_uploads.append({
+                    "name": uploaded_file.name,
+                    "type": uploaded_file.type,
+                    "size": uploaded_file.size
+                })
+                st.success(f"✅ Uploaded: {uploaded_file.name}")
+        
+        # Chat input with topic-aware placeholder
+        placeholder = self._get_topic_placeholder()
+        
+        if prompt := st.chat_input(placeholder):
+            # Add user message
+            st.session_state.cli_messages.append({
+                "role": "user",
+                "content": prompt
+            })
+            
+            # Get AI response with topic context
+            with st.spinner(f"{current_topic['icon']} Reliabot is thinking..."):
+                response = self._get_topic_aware_response(prompt, current_topic)
+            
+            # Add assistant response
+            st.session_state.cli_messages.append({
+                "role": "assistant",
+                "content": response["content"],
+                "output": response.get("output")
+            })
+            
+            st.rerun()
+    
+    def _render_topic_selector(self):
+        """Render topic selector grid (ChatGPT/Gemini style)"""
+        st.markdown("#### ➕ Select a Topic")
+        st.caption("Choose a topic for focused assistance")
+        
+        # Display topics in grid
+        cols = st.columns(4)
+        
+        for idx, (topic_key, topic_info) in enumerate(self.TOPICS.items()):
+            with cols[idx % 4]:
+                if st.button(
+                    f"{topic_info['icon']}\n{topic_info['name']}", 
+                    key=f"topic_{topic_key}",
+                    use_container_width=True,
+                    type="secondary" if st.session_state.cli_topic != topic_key else "primary"
+                ):
+                    st.session_state.cli_topic = topic_key
+                    st.session_state.show_topic_selector = False
+                    
+                    # Add system message
+                    st.session_state.cli_messages.append({
+                        "role": "assistant",
+                        "content": f"✅ Switched to **{topic_info['name']}** mode. {topic_info['description']}"
+                    })
+                    
+                    st.rerun()
+    
+    def _get_topic_placeholder(self) -> str:
+        """Get topic-specific input placeholder"""
+        placeholders = {
+            "💬 General Chat": "Ask Reliabot anything...",
+            "⚠️ FMEA Analysis": "Describe a failure mode or ask about FMEA methodology...",
+            "🔧 RCM Analysis": "Ask about maintenance strategies or RCM analysis...",
+            "🔬 Root Cause Analysis": "Describe an equipment failure for RCA...",
+            "🔍 Criticality Analysis": "Ask about equipment criticality assessment...",
+            "📊 Bad Actor Analysis": "Identify problematic equipment or analyze failure patterns...",
+            "📈 Data Analysis": "Request data analysis, visualizations, or insights...",
+            "📋 Reports & Documentation": "Request reports, summaries, or documentation..."
+        }
+        return placeholders.get(st.session_state.cli_topic, "Ask Reliabot...")
+    
+    def _get_topic_aware_response(self, prompt: str, topic: Dict) -> Dict:
+        """Get AI response with topic-specific context"""
+        
+        # Build context-aware system prompt
+        system_context = topic["system_prompt"]
+        
+        # Detect if user wants data visualization or analysis
+        wants_viz = any(word in prompt.lower() for word in ['chart', 'graph', 'plot', 'visualize', 'show data'])
+        wants_table = any(word in prompt.lower() for word in ['table', 'list', 'summary', 'matrix'])
+        
+        # Generate sample output for demonstration
+        output = None
+        
+        if wants_viz:
+            output = self._generate_sample_visualization(prompt)
+        elif wants_table:
+            output = self._generate_sample_table(prompt)
+        
+        # Get AI response (simplified for now - would integrate with OpenAI)
+        response_text = self._simulate_ai_response(prompt, system_context)
+        
+        return {
+            "content": response_text,
+            "output": output
+        }
+    
+    def _simulate_ai_response(self, prompt: str, system_context: str) -> str:
+        """Simulate AI response (placeholder for OpenAI integration)"""
+        
+        topic = st.session_state.cli_topic
+        
+        # Topic-specific responses
+        if "FMEA" in topic:
+            return f"Based on your query about **{prompt[:50]}...**, here's a FMEA perspective:\n\n" \
+                   f"🔍 **Analysis**: I'll help you identify failure modes, assess risks, and recommend mitigation strategies.\n\n" \
+                   f"📊 For comprehensive FMEA analysis, I can help you:\n" \
+                   f"- Identify potential failure modes\n" \
+                   f"- Calculate Risk Priority Numbers (RPN)\n" \
+                   f"- Recommend detection and prevention methods\n\n" \
+                   f"Would you like me to create a detailed FMEA matrix?"
+        
+        elif "RCM" in topic:
+            return f"Regarding **{prompt[:50]}...**, let's approach this from an RCM perspective:\n\n" \
+                   f"🔧 **RCM Strategy**: I'll help determine the right maintenance approach.\n\n" \
+                   f"Key considerations:\n" \
+                   f"- Failure consequences (Safety, Environmental, Operational, Economic)\n" \
+                   f"- Applicable maintenance tasks\n" \
+                   f"- Task intervals optimization\n\n" \
+                   f"Would you like to proceed with detailed RCM analysis?"
+        
+        elif "Data Analysis" in topic:
+            return f"Analyzing **{prompt[:50]}...**\n\n" \
+                   f"📈 I can generate visualizations and statistical insights below.\n\n" \
+                   f"Available outputs:\n" \
+                   f"- Interactive charts (Plotly)\n" \
+                   f"- Data tables and matrices\n" \
+                   f"- Statistical summaries\n" \
+                   f"- Downloadable reports (PDF/CSV)\n\n" \
+                   f"See visualization below ⬇️"
+        
+        else:
+            return f"I understand you're asking about **{prompt[:50]}...**\n\n" \
+                   f"Let me help you with that. As your APM assistant, I can provide:\n" \
+                   f"- Detailed analysis and recommendations\n" \
+                   f"- Data visualizations and reports\n" \
+                   f"- Step-by-step guidance\n\n" \
+                   f"Would you like me to elaborate on any specific aspect?"
+    
+    def _generate_sample_visualization(self, prompt: str) -> Dict:
+        """Generate sample visualization"""
+        
+        # Sample data
+        df = pd.DataFrame({
+            'Equipment': ['Pump A', 'Pump B', 'Compressor C', 'Heat Exchanger D', 'Valve E'],
+            'Failure Rate': [12, 8, 15, 5, 20],
+            'MTBF (hours)': [2400, 3600, 1800, 5000, 1200],
+            'Maintenance Cost ($K)': [45, 32, 78, 25, 15]
+        })
+        
+        # Create Plotly chart
+        fig = px.bar(df, x='Equipment', y='Failure Rate', 
+                     title='Equipment Failure Rate Analysis',
+                     labels={'Failure Rate': 'Failures per Year'},
+                     color='Failure Rate',
+                     color_continuous_scale='Reds')
+        
+        fig.update_layout(
+            height=400,
+            showlegend=False,
+            plot_bgcolor='rgba(0,0,0,0)',
+            paper_bgcolor='rgba(0,0,0,0)'
+        )
+        
+        return {
+            "type": "chart",
+            "data": df,
+            "figure": fig
+        }
+    
+    def _generate_sample_table(self, prompt: str) -> Dict:
+        """Generate sample data table"""
+        
+        # Sample FMEA data
+        df = pd.DataFrame({
+            'Failure Mode': ['Seal Leakage', 'Bearing Failure', 'Motor Overheating', 'Coupling Misalignment'],
+            'Severity': [8, 9, 7, 6],
+            'Occurrence': [6, 4, 5, 7],
+            'Detection': [5, 6, 4, 5],
+            'RPN': [240, 216, 140, 210],
+            'Recommended Action': ['Monthly inspection', 'Vibration monitoring', 'Temperature sensors', 'Alignment check']
+        })
+        
+        return {
+            "type": "table",
+            "data": df
+        }
+    
+    def _render_output(self, output: Dict, message_idx: int):
+        """Render output (chart, table, or report)"""
+        
+        if not output:
+            return
+        
+        st.markdown("---")
+        
+        if output["type"] == "chart":
+            # Render Plotly chart
+            st.plotly_chart(output["figure"], use_container_width=True)
+            
+            # Download buttons
+            col1, col2 = st.columns(2)
+            
+            with col1:
+                # Download as CSV
+                csv = output["data"].to_csv(index=False)
+                st.download_button(
+                    label="📥 Download CSV",
+                    data=csv,
+                    file_name=f"reliabot_data_{message_idx}.csv",
+                    mime="text/csv",
+                    key=f"csv_{message_idx}"
+                )
+            
+            with col2:
+                # Download as PDF (chart image + data)
+                pdf_data = self._generate_pdf_report(output["data"], f"Chart Analysis - Message {message_idx}")
+                st.download_button(
+                    label="📄 Download PDF",
+                    data=pdf_data,
+                    file_name=f"reliabot_report_{message_idx}.pdf",
+                    mime="application/pdf",
+                    key=f"pdf_{message_idx}"
+                )
+        
+        elif output["type"] == "table":
+            # Render dataframe
+            st.dataframe(output["data"], use_container_width=True, hide_index=True)
+            
+            # Download buttons
+            col1, col2 = st.columns(2)
+            
+            with col1:
+                csv = output["data"].to_csv(index=False)
+                st.download_button(
+                    label="📥 Download CSV",
+                    data=csv,
+                    file_name=f"reliabot_table_{message_idx}.csv",
+                    mime="text/csv",
+                    key=f"csv_{message_idx}"
+                )
+            
+            with col2:
+                pdf_data = self._generate_pdf_report(output["data"], f"Data Table - Message {message_idx}")
+                st.download_button(
+                    label="📄 Download PDF",
+                    data=pdf_data,
+                    file_name=f"reliabot_table_{message_idx}.pdf",
+                    mime="application/pdf",
+                    key=f"pdf_{message_idx}"
+                )
+    
+    def _generate_pdf_report(self, df: pd.DataFrame, title: str) -> bytes:
+        """Generate PDF report from dataframe"""
+        
+        buffer = BytesIO()
+        doc = SimpleDocTemplate(buffer, pagesize=letter)
+        elements = []
+        
+        # Styles
+        styles = getSampleStyleSheet()
+        
+        # Title
+        title_para = Paragraph(f"<b>{title}</b>", styles['Title'])
+        elements.append(title_para)
+        elements.append(Spacer(1, 20))
+        
+        # Timestamp
+        timestamp = Paragraph(f"Generated: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}", styles['Normal'])
+        elements.append(timestamp)
+        elements.append(Spacer(1, 20))
+        
+        # Table data
+        table_data = [df.columns.tolist()] + df.values.tolist()
+        
+        # Create table
+        table = Table(table_data)
+        table.setStyle(TableStyle([
+            ('BACKGROUND', (0, 0), (-1, 0), colors.grey),
+            ('TEXTCOLOR', (0, 0), (-1, 0), colors.whitesmoke),
+            ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
+            ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
+            ('FONTSIZE', (0, 0), (-1, 0), 10),
+            ('BOTTOMPADDING', (0, 0), (-1, 0), 12),
+            ('BACKGROUND', (0, 1), (-1, -1), colors.beige),
+            ('GRID', (0, 0), (-1, -1), 1, colors.black)
+        ]))
+        
+        elements.append(table)
+        
+        # Build PDF
+        doc.build(elements)
+        buffer.seek(0)
+        
+        return buffer.getvalue()
+    
+    def _export_chat_history(self):
+        """Export entire chat history"""
+        
+        if not st.session_state.cli_messages:
+            st.warning("No chat history to export")
+            return
+        
+        # Create chat export
+        chat_text = f"Reliabot CLI Chat Export\n"
+        chat_text += f"Topic: {self.TOPICS[st.session_state.cli_topic]['name']}\n"
+        chat_text += f"Exported: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n"
+        chat_text += "="*60 + "\n\n"
+        
+        for msg in st.session_state.cli_messages:
+            role = "USER" if msg["role"] == "user" else "RELIABOT"
+            chat_text += f"[{role}]:\n{msg['content']}\n\n"
+        
+        st.download_button(
+            label="📥 Download Chat History (TXT)",
+            data=chat_text,
+            file_name=f"reliabot_chat_{datetime.now().strftime('%Y%m%d_%H%M%S')}.txt",
+            mime="text/plain"
+        )
