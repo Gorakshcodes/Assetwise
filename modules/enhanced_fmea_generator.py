@@ -1754,6 +1754,10 @@ class EnhancedFMEAGenerator:
             # Get FMEA data
             fmea = self._get_fmea_by_id(fmea_id)
             
+            if not fmea:
+                st.warning("FMEA not found")
+                return
+            
             # Get failure modes
             fm_query = "SELECT * FROM fmea_failure_modes WHERE fmea_id = %s ORDER BY id"
             failure_modes = self.db_manager.fetch_data(fm_query, (fmea_id,))
