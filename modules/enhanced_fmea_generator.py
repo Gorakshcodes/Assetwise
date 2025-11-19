@@ -7,6 +7,7 @@ import plotly.express as px
 import plotly.graph_objects as go
 from io import BytesIO
 from modules.document_parser import DocumentParser
+from modules.pdf_generator import PDFReportGenerator
 
 class EnhancedFMEAGenerator:
     def __init__(self, db_manager, ai_assistant):
@@ -804,8 +805,13 @@ class EnhancedFMEAGenerator:
                         if st.button(f"👀 View Details", key=f"view_{fmea['id']}"):
                             self._display_fmea_details(fmea['id'])
                         
-                        if st.button(f"📄 Export Excel", key=f"export_{fmea['id']}"):
-                            self._export_fmea_to_excel(fmea['id'])
+                        col_exp1, col_exp2 = st.columns(2)
+                        with col_exp1:
+                            if st.button(f"📄 Excel", key=f"export_excel_{fmea['id']}", use_container_width=True):
+                                self._export_fmea_to_excel(fmea['id'])
+                        with col_exp2:
+                            if st.button(f"📑 PDF", key=f"export_pdf_{fmea['id']}", use_container_width=True):
+                                self._export_fmea_to_pdf(fmea['id'])
                         
                         if fmea.get('status') == 'Under Review':
                             if st.button(f"✅ Approve", key=f"approve_{fmea['id']}"):
@@ -1741,6 +1747,41 @@ class EnhancedFMEAGenerator:
             
         except Exception as e:
             st.error(f"Error exporting to Excel: {str(e)}")
+    
+    def _export_fmea_to_pdf(self, fmea_id: int):
+        """Export FMEA to PDF format with comprehensive details"""
+        try:
+            # Get FMEA data
+            fmea = self._get_fmea_by_id(fmea_id)
+            
+            # Get failure modes
+            fm_query = "SELECT * FROM fmea_failure_modes WHERE fmea_id = %s ORDER BY id"
+            failure_modes = self.db_manager.fetch_data(fm_query, (fmea_id,))
+            
+            if not failure_modes:
+                st.warning("No failure modes found for this FMEA")
+                return
+            
+            # Generate PDF using PDF generator
+            pdf_generator = PDFReportGenerator()
+            pdf_buffer = pdf_generator.generate_fmea_report(fmea, failure_modes)
+            
+            # Provide download
+            filename = f"FMEA_Report_{fmea.get('equipment_tag', 'Unknown')}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.pdf"
+            
+            st.download_button(
+                label="📥 Download PDF Report",
+                data=pdf_buffer.getvalue(),
+                file_name=filename,
+                mime="application/pdf"
+            )
+            
+            st.success(f"✅ PDF report ready for download: {filename}")
+            
+        except Exception as e:
+            st.error(f"Error exporting to PDF: {str(e)}")
+            import traceback
+            st.error(traceback.format_exc())
     
     def _display_fmea_details(self, fmea_id: int):
         """Display detailed FMEA information"""

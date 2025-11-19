@@ -7,6 +7,7 @@ import pandas as pd
 from utils.database import DatabaseManager
 from modules.ai_assistant import AIAssistant
 from modules.document_parser import DocumentParser
+from modules.pdf_generator import PDFReportGenerator
 
 
 class RCMGenerator:
@@ -962,8 +963,13 @@ class RCMGenerator:
                     if st.button("📊 View Details", key=f"view_rcm_{rcm['id']}"):
                         self._display_rcm_details(rcm['id'])
                     
-                    if st.button("📥 Export Excel", key=f"export_rcm_{rcm['id']}"):
-                        self._export_rcm_to_excel(rcm['id'])
+                    col_exp1, col_exp2 = st.columns(2)
+                    with col_exp1:
+                        if st.button("📄 Excel", key=f"export_excel_rcm_{rcm['id']}", use_container_width=True):
+                            self._export_rcm_to_excel(rcm['id'])
+                    with col_exp2:
+                        if st.button("📑 PDF", key=f"export_pdf_rcm_{rcm['id']}", use_container_width=True):
+                            self._export_rcm_to_pdf(rcm['id'])
                 
                 st.markdown("---")
     
@@ -1227,6 +1233,42 @@ class RCMGenerator:
             
         except Exception as e:
             st.error(f"Error exporting to Excel: {str(e)}")
+    
+    def _export_rcm_to_pdf(self, rcm_id: int):
+        """Export RCM to PDF format with comprehensive details"""
+        try:
+            # Get RCM data
+            rcm_query = "SELECT * FROM rcm_analysis WHERE id = %s"
+            rcm = self.db_manager.fetch_data(rcm_query, (rcm_id,))[0]
+            
+            # Get RCM items
+            items_query = "SELECT * FROM rcm_items WHERE rcm_id = %s ORDER BY id"
+            rcm_items = self.db_manager.fetch_data(items_query, (rcm_id,))
+            
+            if not rcm_items:
+                st.warning("No RCM items found for this analysis")
+                return
+            
+            # Generate PDF using PDF generator
+            pdf_generator = PDFReportGenerator()
+            pdf_buffer = pdf_generator.generate_rcm_report(rcm, rcm_items)
+            
+            # Provide download
+            filename = f"RCM_Report_{rcm.get('equipment_tag', 'Unknown')}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.pdf"
+            
+            st.download_button(
+                label="📥 Download PDF Report",
+                data=pdf_buffer.getvalue(),
+                file_name=filename,
+                mime="application/pdf"
+            )
+            
+            st.success(f"✅ PDF report ready for download: {filename}")
+            
+        except Exception as e:
+            st.error(f"Error exporting to PDF: {str(e)}")
+            import traceback
+            st.error(traceback.format_exc())
     
     def _render_rcm_analytics(self):
         """Render RCM analytics and insights"""
