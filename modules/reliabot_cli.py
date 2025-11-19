@@ -7,6 +7,8 @@ import json
 from datetime import datetime
 from io import BytesIO
 import base64
+import time
+import random
 from reportlab.lib.pagesizes import letter
 from reportlab.lib import colors
 from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer
@@ -15,7 +17,23 @@ from modules.ai_assistant import AIAssistant
 
 
 class ReliabotCLI:
-    """Fullscreen Reliabot CLI with topic-based conversations and in-chat outputs"""
+    """Fullscreen Reliabot CLI with Replit-style UI and dynamic status indicators"""
+    
+    # AI Status indicators (like Replit Agent)
+    STATUS_INDICATORS = [
+        "🤔 Thinking",
+        "🔍 Analyzing",
+        "📊 Processing data",
+        "⚡ Strategising",
+        "✨ Vibing with your idea",
+        "🎯 Planning approach",
+        "🧠 Computing solutions",
+        "🔬 Investigating",
+        "💡 Generating insights",
+        "🎨 Crafting response",
+        "🚀 Optimizing",
+        "🔧 Working on it"
+    ]
     
     # Topic definitions with contextual prompts
     TOPICS = {
@@ -79,8 +97,8 @@ class ReliabotCLI:
             st.session_state.cli_messages = []
         if "cli_topic" not in st.session_state:
             st.session_state.cli_topic = "💬 General Chat"
-        if "cli_fullscreen" not in st.session_state:
-            st.session_state.cli_fullscreen = False
+        if "cli_chat_active" not in st.session_state:
+            st.session_state.cli_chat_active = False
         if "cli_uploads" not in st.session_state:
             st.session_state.cli_uploads = []
         if "cli_output_data" not in st.session_state:
@@ -89,74 +107,225 @@ class ReliabotCLI:
     def render(self):
         """Main render function for Reliabot CLI"""
         
-        # Header with fullscreen toggle
-        col1, col2, col3 = st.columns([3, 1, 1])
+        # Add Replit-style CSS with modern font and animations
+        st.markdown("""
+        <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+        
+        /* Replit-style modern font */
+        .reliabot-main {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+            font-size: 16px;
+            line-height: 1.6;
+        }
+        
+        /* Clean header styling */
+        .reliabot-header {
+            font-size: 2rem;
+            font-weight: 700;
+            color: #1a1a1a;
+            margin-bottom: 0.5rem;
+            font-family: 'Inter', sans-serif;
+        }
+        
+        /* Tab-style topic selector */
+        .topic-tab {
+            display: inline-block;
+            padding: 0.5rem 1.2rem;
+            margin-right: 0.5rem;
+            border-radius: 8px;
+            background: #f5f5f5;
+            border: 1px solid #e0e0e0;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            font-weight: 500;
+        }
+        
+        .topic-tab:hover {
+            background: #e8e8e8;
+            border-color: #d0d0d0;
+        }
+        
+        .topic-tab.active {
+            background: #4A9EFF;
+            color: white;
+            border-color: #4A9EFF;
+        }
+        
+        /* Large text area styling */
+        .stTextArea textarea {
+            font-size: 1.1rem !important;
+            font-family: 'Inter', sans-serif !important;
+            border-radius: 12px !important;
+            border: 2px solid #e0e0e0 !important;
+            padding: 1.5rem !important;
+            min-height: 200px !important;
+            transition: border-color 0.2s ease !important;
+        }
+        
+        .stTextArea textarea:focus {
+            border-color: #4A9EFF !important;
+            box-shadow: 0 0 0 3px rgba(74, 158, 255, 0.1) !important;
+        }
+        
+        /* Start chat button styling */
+        .start-chat-btn {
+            background: linear-gradient(135deg, #4A9EFF 0%, #357ABD 100%);
+            color: white;
+            font-weight: 600;
+            font-size: 1.1rem;
+            padding: 0.8rem 2rem;
+            border-radius: 10px;
+            border: none;
+            box-shadow: 0 4px 12px rgba(74, 158, 255, 0.3);
+            transition: all 0.2s ease;
+        }
+        
+        .start-chat-btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 16px rgba(74, 158, 255, 0.4);
+        }
+        
+        /* Status indicator animation */
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+        
+        .status-indicator {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.5rem;
+            padding: 0.6rem 1.2rem;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border-radius: 20px;
+            font-weight: 500;
+            animation: pulse 2s ease-in-out infinite;
+            margin: 1rem 0;
+            font-family: 'Inter', sans-serif;
+        }
+        
+        /* Chat message styling */
+        .chat-message {
+            font-family: 'Inter', sans-serif;
+            font-size: 1rem;
+            line-height: 1.7;
+        }
+        
+        /* Quick action buttons */
+        .quick-action {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.5rem;
+            padding: 0.6rem 1.2rem;
+            background: white;
+            border: 2px solid #e0e0e0;
+            border-radius: 10px;
+            font-weight: 500;
+            transition: all 0.2s ease;
+            cursor: pointer;
+            font-family: 'Inter', sans-serif;
+        }
+        
+        .quick-action:hover {
+            border-color: #4A9EFF;
+            background: #f8fbff;
+        }
+        
+        /* Output container styling */
+        .output-container {
+            background: #f9fafb;
+            border-radius: 12px;
+            padding: 1.5rem;
+            margin: 1rem 0;
+            border: 1px solid #e5e7eb;
+        }
+        </style>
+        """, unsafe_allow_html=True)
+        
+        # Check if chat is active
+        if not st.session_state.cli_chat_active:
+            self._render_start_screen()
+        else:
+            self._render_chat_screen()
+    
+    def _render_start_screen(self):
+        """Render the beautiful Replit-style start screen"""
+        
+        st.markdown('<div class="reliabot-main">', unsafe_allow_html=True)
+        
+        # Header
+        st.markdown('<h1 class="reliabot-header">💬 Reliabot CLI</h1>', unsafe_allow_html=True)
+        st.caption("Intelligent conversational assistant for Asset Performance Management")
+        
+        st.markdown("<br>", unsafe_allow_html=True)
+        
+        # Topic selector (Tab-style like in image)
+        st.markdown("### Select Your Focus")
+        
+        cols = st.columns(4)
+        topics_list = list(self.TOPICS.items())
+        
+        for idx, (topic_key, topic_info) in enumerate(topics_list):
+            with cols[idx % 4]:
+                if st.button(
+                    f"{topic_info['icon']} {topic_info['name']}", 
+                    key=f"topic_select_{topic_key}",
+                    use_container_width=True,
+                    type="primary" if st.session_state.cli_topic == topic_key else "secondary"
+                ):
+                    st.session_state.cli_topic = topic_key
+                    st.rerun()
+        
+        st.markdown("<br>", unsafe_allow_html=True)
+        
+        # Large text input area (like in image)
+        current_topic = self.TOPICS[st.session_state.cli_topic]
+        placeholder_text = f"Describe your {current_topic['name'].lower()} question or idea..."
+        
+        user_input = st.text_area(
+            "Your message",
+            placeholder=placeholder_text,
+            height=250,
+            label_visibility="collapsed",
+            key="cli_large_input"
+        )
+        
+        # Bottom controls (like in image)
+        col1, col2, col3 = st.columns([1, 4, 1])
         
         with col1:
-            st.title("💬 Reliabot CLI")
-            st.caption("Intelligent conversational interface with topic-based assistance")
-        
-        with col2:
-            # Topic selector with + button
-            if st.button("➕ Select Topic", use_container_width=True, type="secondary"):
-                st.session_state.show_topic_selector = not st.session_state.get('show_topic_selector', False)
-                st.rerun()
+            # Attachment and other controls
+            sub_col1, sub_col2, sub_col3 = st.columns(3)
+            with sub_col1:
+                if st.button("📎", help="Attach files"):
+                    st.session_state.show_file_upload = not st.session_state.get('show_file_upload', False)
+                    st.rerun()
+            with sub_col2:
+                if st.button("🎤", help="Voice input (coming soon)"):
+                    st.info("Voice input coming soon!")
+            with sub_col3:
+                if st.button("🎨", help="Change theme"):
+                    pass
         
         with col3:
-            # Fullscreen toggle
-            fullscreen_label = "Exit Fullscreen" if st.session_state.cli_fullscreen else "🖥️ Fullscreen"
-            if st.button(fullscreen_label, use_container_width=True, type="primary"):
-                st.session_state.cli_fullscreen = not st.session_state.cli_fullscreen
-                st.rerun()
-        
-        st.markdown("---")
-        
-        # Topic selector panel (ChatGPT/Gemini style)
-        if st.session_state.get('show_topic_selector', False):
-            self._render_topic_selector()
-            st.markdown("---")
-        
-        # Current topic display
-        current_topic = self.TOPICS[st.session_state.cli_topic]
-        st.info(f"{current_topic['icon']} **Active Topic:** {current_topic['name']} - {current_topic['description']}")
-        
-        # Chat container (adjust height based on fullscreen mode)
-        chat_height = 700 if st.session_state.cli_fullscreen else 450
-        
-        chat_container = st.container(height=chat_height)
-        with chat_container:
-            for idx, message in enumerate(st.session_state.cli_messages):
-                with st.chat_message(message["role"]):
-                    # Render message content
-                    if message["role"] == "assistant":
-                        self.ai_assistant._render_mathematical_response(message["content"])
-                    else:
-                        st.markdown(message["content"])
-                    
-                    # Render outputs (graphs, tables, reports)
-                    if "output" in message and message["output"]:
-                        self._render_output(message["output"], idx)
-        
-        # Chat controls
-        ctrl_col1, ctrl_col2, ctrl_col3 = st.columns([1, 1, 1])
-        
-        with ctrl_col1:
-            if st.button("🗑️ Clear Chat", use_container_width=True):
-                st.session_state.cli_messages = []
-                st.session_state.cli_output_data = {}
-                st.rerun()
-        
-        with ctrl_col2:
-            if st.button("📎 Upload File", use_container_width=True):
-                st.session_state.show_file_upload = not st.session_state.get('show_file_upload', False)
-                st.rerun()
-        
-        with ctrl_col3:
-            if st.button("📥 Export Chat", use_container_width=True):
-                self._export_chat_history()
+            # Start chat button (prominent like in image)
+            if st.button("▶ Start chat", type="primary", use_container_width=True, key="start_chat_btn"):
+                if user_input and user_input.strip():
+                    # Add user message
+                    st.session_state.cli_messages.append({
+                        "role": "user",
+                        "content": user_input
+                    })
+                    st.session_state.cli_chat_active = True
+                    st.rerun()
+                else:
+                    st.warning("Please enter your message first")
         
         # File upload panel
         if st.session_state.get('show_file_upload', False):
+            st.markdown("---")
             st.markdown("##### 📎 Upload Files")
             uploaded_file = st.file_uploader(
                 "Upload document for analysis",
@@ -173,19 +342,82 @@ class ReliabotCLI:
                 })
                 st.success(f"✅ Uploaded: {uploaded_file.name}")
         
-        # Chat input with topic-aware placeholder
-        placeholder = self._get_topic_placeholder()
+        # Quick action buttons at bottom (like Web app, Mobile app in image)
+        st.markdown("<br><br>", unsafe_allow_html=True)
+        st.markdown("### Quick Actions")
         
-        if prompt := st.chat_input(placeholder):
-            # Add user message
-            st.session_state.cli_messages.append({
-                "role": "user",
-                "content": prompt
-            })
+        quick_cols = st.columns(4)
+        
+        quick_actions = [
+            ("⚠️ FMEA Generator", "Generate FMEA analysis"),
+            ("🔧 RCM Strategy", "Create RCM strategy"),
+            ("📊 Data Insights", "Analyze equipment data"),
+            ("📋 Generate Report", "Create comprehensive report")
+        ]
+        
+        for idx, (label, help_text) in enumerate(quick_actions):
+            with quick_cols[idx]:
+                if st.button(label, help=help_text, use_container_width=True):
+                    st.session_state.cli_messages.append({
+                        "role": "user",
+                        "content": label
+                    })
+                    st.session_state.cli_chat_active = True
+                    st.rerun()
+        
+        st.markdown('</div>', unsafe_allow_html=True)
+    
+    def _render_chat_screen(self):
+        """Render the fullscreen chat interface"""
+        
+        st.markdown('<div class="reliabot-main">', unsafe_allow_html=True)
+        
+        # Compact header with back button
+        col1, col2, col3 = st.columns([1, 4, 1])
+        
+        with col1:
+            if st.button("← Back", type="secondary"):
+                st.session_state.cli_chat_active = False
+                st.rerun()
+        
+        with col2:
+            current_topic = self.TOPICS[st.session_state.cli_topic]
+            st.markdown(f"### {current_topic['icon']} {current_topic['name']}")
+        
+        with col3:
+            if st.button("🗑️ Clear", type="secondary"):
+                st.session_state.cli_messages = []
+                st.session_state.cli_chat_active = False
+                st.rerun()
+        
+        st.markdown("---")
+        
+        # Chat container (fullscreen-style)
+        chat_container = st.container(height=550)
+        
+        with chat_container:
+            for idx, message in enumerate(st.session_state.cli_messages):
+                with st.chat_message(message["role"]):
+                    # Render message with smart font
+                    st.markdown(f'<div class="chat-message">{message["content"]}</div>', unsafe_allow_html=True)
+                    
+                    # Render outputs (graphs, tables, reports)
+                    if "output" in message and message["output"]:
+                        self._render_output(message["output"], idx)
+        
+        # Check if we need to generate AI response
+        if st.session_state.cli_messages and st.session_state.cli_messages[-1]["role"] == "user":
+            # Show dynamic status indicator
+            status = random.choice(self.STATUS_INDICATORS)
+            st.markdown(f'<div class="status-indicator">{status}</div>', unsafe_allow_html=True)
             
-            # Get AI response with topic context
-            with st.spinner(f"{current_topic['icon']} Reliabot is thinking..."):
-                response = self._get_topic_aware_response(prompt, current_topic)
+            # Simulate thinking time
+            time.sleep(1.5)
+            
+            # Generate response
+            current_topic = self.TOPICS[st.session_state.cli_topic]
+            prompt = st.session_state.cli_messages[-1]["content"]
+            response = self._get_topic_aware_response(prompt, current_topic)
             
             # Add assistant response
             st.session_state.cli_messages.append({
@@ -195,53 +427,24 @@ class ReliabotCLI:
             })
             
             st.rerun()
-    
-    def _render_topic_selector(self):
-        """Render topic selector grid (ChatGPT/Gemini style)"""
-        st.markdown("#### ➕ Select a Topic")
-        st.caption("Choose a topic for focused assistance")
         
-        # Display topics in grid
-        cols = st.columns(4)
+        # Chat input at bottom
+        if prompt := st.chat_input(f"Continue your {self.TOPICS[st.session_state.cli_topic]['name'].lower()} conversation..."):
+            st.session_state.cli_messages.append({
+                "role": "user",
+                "content": prompt
+            })
+            st.rerun()
         
-        for idx, (topic_key, topic_info) in enumerate(self.TOPICS.items()):
-            with cols[idx % 4]:
-                if st.button(
-                    f"{topic_info['icon']}\n{topic_info['name']}", 
-                    key=f"topic_{topic_key}",
-                    use_container_width=True,
-                    type="secondary" if st.session_state.cli_topic != topic_key else "primary"
-                ):
-                    st.session_state.cli_topic = topic_key
-                    st.session_state.show_topic_selector = False
-                    
-                    # Add system message
-                    st.session_state.cli_messages.append({
-                        "role": "assistant",
-                        "content": f"✅ Switched to **{topic_info['name']}** mode. {topic_info['description']}"
-                    })
-                    
-                    st.rerun()
-    
-    def _get_topic_placeholder(self) -> str:
-        """Get topic-specific input placeholder"""
-        placeholders = {
-            "💬 General Chat": "Ask Reliabot anything...",
-            "⚠️ FMEA Analysis": "Describe a failure mode or ask about FMEA methodology...",
-            "🔧 RCM Analysis": "Ask about maintenance strategies or RCM analysis...",
-            "🔬 Root Cause Analysis": "Describe an equipment failure for RCA...",
-            "🔍 Criticality Analysis": "Ask about equipment criticality assessment...",
-            "📊 Bad Actor Analysis": "Identify problematic equipment or analyze failure patterns...",
-            "📈 Data Analysis": "Request data analysis, visualizations, or insights...",
-            "📋 Reports & Documentation": "Request reports, summaries, or documentation..."
-        }
-        return placeholders.get(st.session_state.cli_topic, "Ask Reliabot...")
+        # Export button
+        if st.session_state.cli_messages:
+            if st.button("📥 Export Chat History", use_container_width=True):
+                self._export_chat_history()
+        
+        st.markdown('</div>', unsafe_allow_html=True)
     
     def _get_topic_aware_response(self, prompt: str, topic: Dict) -> Dict:
-        """Get AI response with topic-specific context"""
-        
-        # Build context-aware system prompt
-        system_context = topic["system_prompt"]
+        """Get AI response with topic-specific context and dynamic outputs"""
         
         # Detect if user wants data visualization or analysis
         wants_viz = any(word in prompt.lower() for word in ['chart', 'graph', 'plot', 'visualize', 'show data'])
@@ -256,7 +459,7 @@ class ReliabotCLI:
             output = self._generate_sample_table(prompt)
         
         # Get AI response (simplified for now - would integrate with OpenAI)
-        response_text = self._simulate_ai_response(prompt, system_context)
+        response_text = self._simulate_ai_response(prompt, topic["system_prompt"])
         
         return {
             "content": response_text,
@@ -264,7 +467,7 @@ class ReliabotCLI:
         }
     
     def _simulate_ai_response(self, prompt: str, system_context: str) -> str:
-        """Simulate AI response (placeholder for OpenAI integration)"""
+        """Simulate AI response with topic-aware context"""
         
         topic = st.session_state.cli_topic
         
@@ -325,6 +528,7 @@ class ReliabotCLI:
         
         fig.update_layout(
             height=400,
+            font=dict(family='Inter, sans-serif', size=14),
             showlegend=False,
             plot_bgcolor='rgba(0,0,0,0)',
             paper_bgcolor='rgba(0,0,0,0)'
@@ -360,7 +564,7 @@ class ReliabotCLI:
         if not output:
             return
         
-        st.markdown("---")
+        st.markdown('<div class="output-container">', unsafe_allow_html=True)
         
         if output["type"] == "chart":
             # Render Plotly chart
@@ -381,7 +585,7 @@ class ReliabotCLI:
                 )
             
             with col2:
-                # Download as PDF (chart image + data)
+                # Download as PDF
                 pdf_data = self._generate_pdf_report(output["data"], f"Chart Analysis - Message {message_idx}")
                 st.download_button(
                     label="📄 Download PDF",
@@ -405,7 +609,7 @@ class ReliabotCLI:
                     data=csv,
                     file_name=f"reliabot_table_{message_idx}.csv",
                     mime="text/csv",
-                    key=f"csv_{message_idx}"
+                    key=f"csv_table_{message_idx}"
                 )
             
             with col2:
@@ -415,8 +619,10 @@ class ReliabotCLI:
                     data=pdf_data,
                     file_name=f"reliabot_table_{message_idx}.pdf",
                     mime="application/pdf",
-                    key=f"pdf_{message_idx}"
+                    key=f"pdf_table_{message_idx}"
                 )
+        
+        st.markdown('</div>', unsafe_allow_html=True)
     
     def _generate_pdf_report(self, df: pd.DataFrame, title: str) -> bytes:
         """Generate PDF report from dataframe"""
