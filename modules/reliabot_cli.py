@@ -311,6 +311,21 @@ class ReliabotCLI:
                     # Render message with smart font
                     st.markdown(f'<div class="chat-message">{message["content"]}</div>', unsafe_allow_html=True)
                     
+                    # Add PDF download button for assistant messages
+                    if message["role"] == "assistant" and message["content"]:
+                        pdf_data = self._generate_text_pdf_report(
+                            message["content"], 
+                            f"Reliabot Analysis - Message {idx+1}"
+                        )
+                        st.download_button(
+                            label="📄 Download as PDF",
+                            data=pdf_data,
+                            file_name=f"reliabot_output_{idx+1}.pdf",
+                            mime="application/pdf",
+                            key=f"pdf_message_{idx}",
+                            use_container_width=False
+                        )
+                    
                     # Render outputs (graphs, tables, reports)
                     if "output" in message and message["output"]:
                         self._render_output(message["output"], idx)
@@ -680,6 +695,283 @@ class ReliabotCLI:
         doc.build(elements)
         buffer.seek(0)
         
+        return buffer.getvalue()
+    
+    def _generate_text_pdf_report(self, text_content: str, title: str) -> bytes:
+        """Generate PDF report from text/markdown content"""
+        import re
+        from reportlab.lib.units import inch
+        from reportlab.lib.styles import ParagraphStyle
+        from reportlab.lib.enums import TA_LEFT, TA_CENTER
+        
+        buffer = BytesIO()
+        doc = SimpleDocTemplate(buffer, pagesize=letter, topMargin=0.75*inch, bottomMargin=0.75*inch)
+        elements = []
+        
+        # Styles
+        styles = getSampleStyleSheet()
+        
+        # Custom styles
+        heading_style = ParagraphStyle(
+            'CustomHeading',
+            parent=styles['Heading1'],
+            fontSize=14,
+            textColor=colors.HexColor('#1a1a1a'),
+            spaceAfter=12,
+            spaceBefore=12,
+            fontName='Helvetica-Bold'
+        )
+        
+        subheading_style = ParagraphStyle(
+            'CustomSubHeading',
+            parent=styles['Heading2'],
+            fontSize=12,
+            textColor=colors.HexColor('#333333'),
+            spaceAfter=10,
+            spaceBefore=10,
+            fontName='Helvetica-Bold'
+        )
+        
+        normal_style = ParagraphStyle(
+            'CustomNormal',
+            parent=styles['Normal'],
+            fontSize=10,
+            leading=14,
+            textColor=colors.HexColor('#000000'),
+            fontName='Helvetica'
+        )
+        
+        # Title
+        title_para = Paragraph(f"<b>{title}</b>", styles['Title'])
+        elements.append(title_para)
+        elements.append(Spacer(1, 20))
+        
+        # Timestamp
+        timestamp = Paragraph(f"Generated: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}", styles['Normal'])
+        elements.append(timestamp)
+        elements.append(Spacer(1, 20))
+        
+        # Add divider line
+        elements.append(Spacer(1, 10))
+        
+        # Process markdown content - collect table data first
+        lines = text_content.split('\n')
+        current_table_data = []
+        
+        for line in lines:
+            line = line.strip()
+            
+            if not line:
+                # Flush any pending table data
+                if current_table_data:
+                    table = Table(current_table_data, colWidths=[1.5*inch] * len(current_table_data[0]))
+                    table.setStyle(TableStyle([
+                        ('BACKGROUND', (0, 0), (-1, 0), colors.grey),
+                        ('TEXTCOLOR', (0, 0), (-1, 0), colors.whitesmoke),
+                        ('ALIGN', (0, 0), (-1, -1), 'LEFT'),
+                        ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
+                        ('FONTSIZE', (0, 0), (-1, -1), 8),
+                        ('BOTTOMPADDING', (0, 0), (-1, -1), 8),
+                        ('TOPPADDING', (0, 0), (-1, -1), 8),
+                        ('GRID', (0, 0), (-1, -1), 1, colors.black),
+                        ('VALIGN', (0, 0), (-1, -1), 'TOP'),
+                        ('WORDWRAP', (0, 0), (-1, -1), True)
+                    ]))
+                    elements.append(table)
+                    current_table_data = []
+                
+                elements.append(Spacer(1, 6))
+                continue
+            
+            # Handle markdown tables
+            if '|' in line and line.startswith('|'):
+                # This is a table row
+                if '---' in line:
+                    # Skip separator rows
+                    continue
+                
+                # Parse table cells
+                cells = [cell.strip() for cell in line.split('|')[1:-1]]
+                current_table_data.append(cells)
+            
+            # Handle headings
+            elif line.startswith('### '):
+                # Flush any pending table data
+                if current_table_data:
+                    table = Table(current_table_data, colWidths=[1.5*inch] * len(current_table_data[0]))
+                    table.setStyle(TableStyle([
+                        ('BACKGROUND', (0, 0), (-1, 0), colors.grey),
+                        ('TEXTCOLOR', (0, 0), (-1, 0), colors.whitesmoke),
+                        ('ALIGN', (0, 0), (-1, -1), 'LEFT'),
+                        ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
+                        ('FONTSIZE', (0, 0), (-1, -1), 8),
+                        ('BOTTOMPADDING', (0, 0), (-1, -1), 8),
+                        ('TOPPADDING', (0, 0), (-1, -1), 8),
+                        ('GRID', (0, 0), (-1, -1), 1, colors.black),
+                        ('VALIGN', (0, 0), (-1, -1), 'TOP'),
+                        ('WORDWRAP', (0, 0), (-1, -1), True)
+                    ]))
+                    elements.append(table)
+                    current_table_data = []
+                
+                para = Paragraph(line.replace('### ', ''), subheading_style)
+                elements.append(para)
+            elif line.startswith('## '):
+                # Flush any pending table data
+                if current_table_data:
+                    table = Table(current_table_data, colWidths=[1.5*inch] * len(current_table_data[0]))
+                    table.setStyle(TableStyle([
+                        ('BACKGROUND', (0, 0), (-1, 0), colors.grey),
+                        ('TEXTCOLOR', (0, 0), (-1, 0), colors.whitesmoke),
+                        ('ALIGN', (0, 0), (-1, -1), 'LEFT'),
+                        ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
+                        ('FONTSIZE', (0, 0), (-1, -1), 8),
+                        ('BOTTOMPADDING', (0, 0), (-1, -1), 8),
+                        ('TOPPADDING', (0, 0), (-1, -1), 8),
+                        ('GRID', (0, 0), (-1, -1), 1, colors.black),
+                        ('VALIGN', (0, 0), (-1, -1), 'TOP'),
+                        ('WORDWRAP', (0, 0), (-1, -1), True)
+                    ]))
+                    elements.append(table)
+                    current_table_data = []
+                
+                para = Paragraph(line.replace('## ', ''), heading_style)
+                elements.append(para)
+            elif line.startswith('# '):
+                # Flush any pending table data
+                if current_table_data:
+                    table = Table(current_table_data, colWidths=[1.5*inch] * len(current_table_data[0]))
+                    table.setStyle(TableStyle([
+                        ('BACKGROUND', (0, 0), (-1, 0), colors.grey),
+                        ('TEXTCOLOR', (0, 0), (-1, 0), colors.whitesmoke),
+                        ('ALIGN', (0, 0), (-1, -1), 'LEFT'),
+                        ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
+                        ('FONTSIZE', (0, 0), (-1, -1), 8),
+                        ('BOTTOMPADDING', (0, 0), (-1, -1), 8),
+                        ('TOPPADDING', (0, 0), (-1, -1), 8),
+                        ('GRID', (0, 0), (-1, -1), 1, colors.black),
+                        ('VALIGN', (0, 0), (-1, -1), 'TOP'),
+                        ('WORDWRAP', (0, 0), (-1, -1), True)
+                    ]))
+                    elements.append(table)
+                    current_table_data = []
+                
+                para = Paragraph(line.replace('# ', ''), styles['Heading1'])
+                elements.append(para)
+            
+            # Handle bold text
+            elif '**' in line:
+                # Flush any pending table data
+                if current_table_data:
+                    table = Table(current_table_data, colWidths=[1.5*inch] * len(current_table_data[0]))
+                    table.setStyle(TableStyle([
+                        ('BACKGROUND', (0, 0), (-1, 0), colors.grey),
+                        ('TEXTCOLOR', (0, 0), (-1, 0), colors.whitesmoke),
+                        ('ALIGN', (0, 0), (-1, -1), 'LEFT'),
+                        ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
+                        ('FONTSIZE', (0, 0), (-1, -1), 8),
+                        ('BOTTOMPADDING', (0, 0), (-1, -1), 8),
+                        ('TOPPADDING', (0, 0), (-1, -1), 8),
+                        ('GRID', (0, 0), (-1, -1), 1, colors.black),
+                        ('VALIGN', (0, 0), (-1, -1), 'TOP'),
+                        ('WORDWRAP', (0, 0), (-1, -1), True)
+                    ]))
+                    elements.append(table)
+                    current_table_data = []
+                
+                # Convert markdown bold to HTML bold
+                line = re.sub(r'\*\*(.*?)\*\*', r'<b>\1</b>', line)
+                para = Paragraph(line, normal_style)
+                elements.append(para)
+            
+            # Handle bullet points
+            elif line.startswith('- ') or line.startswith('* '):
+                # Flush any pending table data
+                if current_table_data:
+                    table = Table(current_table_data, colWidths=[1.5*inch] * len(current_table_data[0]))
+                    table.setStyle(TableStyle([
+                        ('BACKGROUND', (0, 0), (-1, 0), colors.grey),
+                        ('TEXTCOLOR', (0, 0), (-1, 0), colors.whitesmoke),
+                        ('ALIGN', (0, 0), (-1, -1), 'LEFT'),
+                        ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
+                        ('FONTSIZE', (0, 0), (-1, -1), 8),
+                        ('BOTTOMPADDING', (0, 0), (-1, -1), 8),
+                        ('TOPPADDING', (0, 0), (-1, -1), 8),
+                        ('GRID', (0, 0), (-1, -1), 1, colors.black),
+                        ('VALIGN', (0, 0), (-1, -1), 'TOP'),
+                        ('WORDWRAP', (0, 0), (-1, -1), True)
+                    ]))
+                    elements.append(table)
+                    current_table_data = []
+                
+                bullet_text = line[2:].strip()
+                bullet_text = re.sub(r'\*\*(.*?)\*\*', r'<b>\1</b>', bullet_text)
+                para = Paragraph(f"• {bullet_text}", normal_style)
+                elements.append(para)
+            
+            # Regular text
+            else:
+                # Flush any pending table data before adding text
+                if current_table_data:
+                    table = Table(current_table_data, colWidths=[1.5*inch] * len(current_table_data[0]))
+                    table.setStyle(TableStyle([
+                        ('BACKGROUND', (0, 0), (-1, 0), colors.grey),
+                        ('TEXTCOLOR', (0, 0), (-1, 0), colors.whitesmoke),
+                        ('ALIGN', (0, 0), (-1, -1), 'LEFT'),
+                        ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
+                        ('FONTSIZE', (0, 0), (-1, -1), 8),
+                        ('BOTTOMPADDING', (0, 0), (-1, -1), 8),
+                        ('TOPPADDING', (0, 0), (-1, -1), 8),
+                        ('GRID', (0, 0), (-1, -1), 1, colors.black),
+                        ('VALIGN', (0, 0), (-1, -1), 'TOP'),
+                        ('WORDWRAP', (0, 0), (-1, -1), True)
+                    ]))
+                    elements.append(table)
+                    current_table_data = []
+                
+                # Escape HTML characters and handle markdown bold
+                line = line.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
+                line = re.sub(r'\*\*(.*?)\*\*', r'<b>\1</b>', line)
+                para = Paragraph(line, normal_style)
+                elements.append(para)
+        
+        # Flush any remaining table data
+        if current_table_data:
+            table = Table(current_table_data, colWidths=[1.5*inch] * len(current_table_data[0]))
+            table.setStyle(TableStyle([
+                ('BACKGROUND', (0, 0), (-1, 0), colors.grey),
+                ('TEXTCOLOR', (0, 0), (-1, 0), colors.whitesmoke),
+                ('ALIGN', (0, 0), (-1, -1), 'LEFT'),
+                ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
+                ('FONTSIZE', (0, 0), (-1, -1), 8),
+                ('BOTTOMPADDING', (0, 0), (-1, -1), 8),
+                ('TOPPADDING', (0, 0), (-1, -1), 8),
+                ('GRID', (0, 0), (-1, -1), 1, colors.black),
+                ('VALIGN', (0, 0), (-1, -1), 'TOP'),
+                ('WORDWRAP', (0, 0), (-1, -1), True)
+            ]))
+            elements.append(table)
+        
+        # Build PDF
+        try:
+            doc.build(elements)
+        except Exception as e:
+            # Fallback: simple text-only PDF if complex rendering fails
+            elements = []
+            elements.append(Paragraph(f"<b>{title}</b>", styles['Title']))
+            elements.append(Spacer(1, 20))
+            elements.append(Paragraph(f"Generated: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}", styles['Normal']))
+            elements.append(Spacer(1, 20))
+            
+            # Add plain text
+            for line in text_content.split('\n'):
+                if line.strip():
+                    para = Paragraph(line, styles['Normal'])
+                    elements.append(para)
+            
+            doc.build(elements)
+        
+        buffer.seek(0)
         return buffer.getvalue()
     
     def _export_chat_history(self):
