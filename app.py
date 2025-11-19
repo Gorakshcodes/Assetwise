@@ -11,6 +11,7 @@ from modules.rca_analysis import RCAAnalysis
 from modules.excel_handler import ExcelHandler
 from modules.sap_integration import SAPIntegration
 from modules.project_reliability_support import ProjectReliabilitySupport
+from modules.reliabot_cli import ReliabotCLI
 from modules.landing_page import render_landing_page
 from modules.auth import is_authenticated, get_current_user, AuthenticationManager
 from modules.admin_panel import render_admin_panel
@@ -690,6 +691,10 @@ If no relevant data is available, politely explain what information you need.
     elif page == "🏠 Dashboard":
         dashboard = Dashboard(db_manager)
         dashboard.render()
+    
+    elif page == "💬 Reliabot CLI":
+        reliabot_cli = ReliabotCLI()
+        reliabot_cli.render()
     
     elif page == "🏗️ Project Reliability Support":
         project_support = ProjectReliabilitySupport(db_manager, ai_assistant)
