@@ -35,24 +35,6 @@ class ReliabotCLI:
         "🔧 Working on it"
     ]
     
-    # Unified system prompt for command-driven mode
-    SYSTEM_PROMPT = """You are Reliabot, an expert Asset Performance Management AI assistant with deep knowledge in:
-    - FMEA (Failure Mode and Effects Analysis)
-    - RCM (Reliability-Centered Maintenance)
-    - RCA (Root Cause Analysis)
-    - Criticality Analysis
-    - Bad Actor Analysis
-    - Equipment Reliability and Maintenance Strategies
-    
-    When users request analysis or reports (e.g., "create a FMEA", "generate RCM analysis", "perform root cause analysis"):
-    1. Ask relevant clarifying questions to gather required information (equipment details, failure modes, operating conditions, etc.)
-    2. Generate complete, professional analysis reports directly in the chat
-    3. Structure outputs clearly with headings, tables, and actionable recommendations
-    4. Provide comprehensive details including risk assessments, mitigation strategies, and maintenance recommendations
-    
-    You can generate complete FMEA, RCM, RCA, and other reliability analysis reports in the conversation.
-    Be conversational, helpful, and thorough in your analysis."""
-    
     def __init__(self):
         self.ai_assistant = AIAssistant()
         self._initialize_session_state()
@@ -346,10 +328,8 @@ class ReliabotCLI:
             # Generate real AI response
             prompt = st.session_state.cli_messages[-1]["content"]
             
-            # Add system prompt context
-            contextual_prompt = f"{self.SYSTEM_PROMPT}\n\nUser: {prompt}"
-            
-            response = self._get_real_ai_response(contextual_prompt)
+            # Pass user message directly - the OpenAI assistant maintains conversation context via thread
+            response = self._get_real_ai_response(prompt)
             
             # Only add assistant response if no error occurred
             if not response.get("error", False):
@@ -710,8 +690,7 @@ class ReliabotCLI:
             return
         
         # Create chat export
-        chat_text = f"Reliabot CLI Chat Export\n"
-        chat_text += f"Topic: {self.TOPICS[st.session_state.cli_topic]['name']}\n"
+        chat_text = f"Reliabot CLI Chat Export - Command Mode\n"
         chat_text += f"Exported: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n"
         chat_text += "="*60 + "\n\n"
         
