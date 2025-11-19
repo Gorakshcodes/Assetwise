@@ -380,6 +380,7 @@ class ReliabotCLI:
         with col1:
             if st.button("← Back", type="secondary"):
                 st.session_state.cli_chat_active = False
+                st.session_state.cli_thread_id = None  # Reset thread for fresh conversation
                 st.rerun()
         
         with col2:
@@ -390,6 +391,8 @@ class ReliabotCLI:
             if st.button("🗑️ Clear", type="secondary"):
                 st.session_state.cli_messages = []
                 st.session_state.cli_chat_active = False
+                st.session_state.cli_thread_id = None  # CRITICAL: Reset thread for fresh conversation
+                st.session_state.cli_output_data = {}
                 st.rerun()
         
         st.markdown("---")
@@ -406,6 +409,10 @@ class ReliabotCLI:
                     # Render outputs (graphs, tables, reports)
                     if "output" in message and message["output"]:
                         self._render_output(message["output"], idx)
+                    
+                    # Render payload data if present (AUTO_FILL workflows)
+                    if "payload" in message and message["payload"]:
+                        self._render_payload(message["payload"], idx)
         
         # Check if we need to generate AI response
         if st.session_state.cli_messages and st.session_state.cli_messages[-1]["role"] == "user":
@@ -518,11 +525,22 @@ class ReliabotCLI:
             if 'table' in human_text.lower() or 'matrix' in human_text.lower():
                 wants_table = True
             
-            # Generate output if requested
-            if wants_viz:
-                output = self._generate_sample_visualization(prompt)
-            elif wants_table:
-                output = self._generate_sample_table(prompt)
+            # Generate output if requested (with error handling)
+            output = None
+            viz_error_msg = None
+            try:
+                if wants_viz:
+                    output = self._generate_sample_visualization(prompt)
+                elif wants_table:
+                    output = self._generate_sample_table(prompt)
+            except Exception as viz_error:
+                print(f"ERROR generating visualization: {viz_error}")
+                viz_error_msg = f"\n\n⚠️ I encountered an error generating the visualization: {str(viz_error)}\n\nPlease try rephrasing your request or ask for a different type of output."
+                output = None
+            
+            # Append error message to human_text if visualization failed
+            if viz_error_msg:
+                human_text += viz_error_msg
             
             # Handle form payloads if present
             if payload:
@@ -595,6 +613,62 @@ class ReliabotCLI:
             "type": "table",
             "data": df
         }
+    
+    def _render_payload(self, payload: Dict, message_idx: int):
+        """Render AUTO_FILL payload data for user review"""
+        try:
+            form_type = payload.get("form_type", "unknown")
+            
+            with st.expander(f"📋 {form_type.upper()} Data Extracted", expanded=True):
+                st.markdown("**Equipment Information:**")
+                st.write(f"- Name: {payload.get('equipment_name', 'N/A')}")
+                st.write(f"- Description: {payload.get('equipment_description', 'N/A')}")
+                
+                # Show items count
+                if form_type == "fmea":
+                    items = payload.get("fmea_items", [])
+                    st.write(f"- Items: {len(items)} failure modes")
+                    
+                    if items:
+                        st.markdown("**Failure Modes Preview:**")
+                        import pandas as pd
+                        df = pd.DataFrame(items[:3])  # Show first 3
+                        st.dataframe(df, use_container_width=True)
+                        
+                elif form_type == "rcm":
+                    items = payload.get("rcm_items", [])
+                    st.write(f"- Items: {len(items)} RCM entries")
+                    
+                    if items:
+                        st.markdown("**RCM Items Preview:**")
+                        import pandas as pd
+                        df = pd.DataFrame(items[:3])  # Show first 3
+                        st.dataframe(df, use_container_width=True)
+                
+                st.info("💡 Navigate to the FMEA Generator or RCM Generator to use this data for form filling.")
+                
+                # Export payload data
+                col1, col2 = st.columns(2)
+                with col1:
+                    if st.button(f"📥 Download {form_type.upper()} JSON", key=f"download_payload_{message_idx}"):
+                        import json
+                        json_str = json.dumps(payload, indent=2)
+                        st.download_button(
+                            label=f"💾 Save {form_type.upper()} Data",
+                            data=json_str,
+                            file_name=f"{form_type}_data_{message_idx}.json",
+                            mime="application/json",
+                            key=f"save_payload_{message_idx}"
+                        )
+                
+                with col2:
+                    if form_type == "fmea":
+                        st.info("🔗 Use this data in FMEA Generator page")
+                    elif form_type == "rcm":
+                        st.info("🔗 Use this data in RCM Generator page")
+        
+        except Exception as e:
+            st.error(f"Error rendering payload: {str(e)}")
     
     def _render_output(self, output: Dict, message_idx: int):
         """Render output (chart, table, or report)"""
