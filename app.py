@@ -199,9 +199,11 @@ def main():
         header_col1, header_col2, header_col3, header_col4 = st.columns([0.8, 3.5, 0.7, 1])
         
         with header_col1:
-            # Robot logo (simple text-based)
-            auto_color = "#00ff00" if st.session_state.reliabot_auto_mode else "#999999"
-            st.markdown(f'<div style="font-size: 24px; text-align: center;">🤖</div>', unsafe_allow_html=True)
+            # Robot logo - glows green when auto mode is active
+            if st.session_state.reliabot_auto_mode:
+                st.markdown('<div style="font-size: 24px; text-align: center; filter: drop-shadow(0 0 8px #00ff00);">🤖</div>', unsafe_allow_html=True)
+            else:
+                st.markdown('<div style="font-size: 24px; text-align: center; opacity: 0.6;">🤖</div>', unsafe_allow_html=True)
         
         with header_col2:
             st.markdown("### Reliabot")
@@ -359,6 +361,52 @@ def main():
                             if st.button("×", key=f"remove_{idx}", help="Remove"):
                                 st.session_state.reliabot_uploads.pop(idx)
                                 st.rerun()
+    
+    # Auto mode proactive suggestions
+    with st.sidebar:
+        if st.session_state.get("reliabot_auto_mode", False) and ai_assistant.reliabot_enabled:
+            # Check if we should provide proactive suggestions
+            current_module = st.session_state.get("current_page", "")
+            
+            # Initialize auto mode state
+            if "last_auto_suggestion_module" not in st.session_state:
+                st.session_state.last_auto_suggestion_module = ""
+            
+            # Provide suggestions when user navigates to a new module
+            if current_module and current_module != st.session_state.last_auto_suggestion_module:
+                st.session_state.last_auto_suggestion_module = current_module
+                
+                # Generate proactive suggestion based on module
+                suggestion_prompts = {
+                    "FMEA Generator": "The user just opened the FMEA Generator. Provide a brief, helpful tip about starting a FMEA analysis (max 2 sentences).",
+                    "RCM Generator": "The user just opened the RCM Generator. Provide a brief, helpful tip about RCM analysis (max 2 sentences).",
+                    "Bad Actor Analysis": "The user just opened Bad Actor Analysis. Provide a brief tip about identifying problematic equipment (max 2 sentences).",
+                    "Root Cause Analysis": "The user just opened Root Cause Analysis. Provide a brief tip about RCA methodology (max 2 sentences).",
+                    "Equipment Criticality": "The user just opened Equipment Criticality. Provide a brief tip about criticality assessment (max 2 sentences).",
+                }
+                
+                if current_module in suggestion_prompts:
+                    # Generate auto suggestion in background (don't block UI)
+                    try:
+                        result = ai_assistant.chat_with_reliabot(
+                            user_message=suggestion_prompts[current_module],
+                            thread_id=st.session_state.reliabot_thread_id if st.session_state.reliabot_thread_id else "",
+                            current_module=current_module,
+                            auto_mode=True
+                        )
+                        
+                        if not result.get("error") and result.get("response"):
+                            # Add as assistant message with auto mode indicator
+                            st.session_state.reliabot_messages.append({
+                                "role": "assistant",
+                                "content": f"💡 **Auto Suggestion**: {result['response']}"
+                            })
+                            
+                            if result.get("thread_id"):
+                                st.session_state.reliabot_thread_id = result["thread_id"]
+                    except Exception as e:
+                        # Silently fail for auto suggestions
+                        print(f"Auto suggestion error: {e}")
     
     # Chat input (ChatGPT/Replit style)
     with st.sidebar:
