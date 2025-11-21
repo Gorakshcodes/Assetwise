@@ -367,6 +367,10 @@ def main():
             st.session_state.reliabot_messages.append({"role": "user", "content": prompt})
             
             # Check for confirmation first (to avoid treating "yes, fill it" as a new fill command)
+            # Get current module and auto mode status
+            current_module = st.session_state.get("current_page", "")
+            auto_mode = st.session_state.get("reliabot_auto_mode", False)
+            
             # Only treat as confirmation if Reliabot recently made a fill proposal
             import re
             prompt_lower = prompt.lower()
@@ -444,10 +448,8 @@ def main():
                 not has_disqualifying
             )
             
-            # Check if user is confirming a previous fill proposal
-            current_page = st.session_state.get("current_page", "")
-            
-            if is_confirmation and st.session_state.reliabot_thread_id and current_page:
+            # Check if user is confirming a previous fill proposal            
+            if is_confirmation and st.session_state.reliabot_thread_id and current_module:
                 # User confirmed - use cached payload if available
                 # Clear the proposal flag since user responded
                 st.session_state.pending_fill_proposal = False
@@ -546,7 +548,9 @@ If no relevant data is available, politely explain what information you need.
                         
                         result = ai_assistant.chat_with_reliabot(
                             enhanced_prompt, 
-                            st.session_state.reliabot_thread_id if st.session_state.reliabot_thread_id else ""
+                            st.session_state.reliabot_thread_id if st.session_state.reliabot_thread_id else "",
+                            current_module=current_module,
+                            auto_mode=auto_mode
                         )
                         
                         if result["error"]:

@@ -337,9 +337,15 @@ class ReliabotCLI:
             # IMPORTANT: Pass existing thread_id or empty string (not None)
             current_thread = st.session_state.get('cli_thread_id') or ""
             
+            # Get current module context if available
+            current_module = st.session_state.get("current_page", "Reliabot CLI")
+            auto_mode = st.session_state.get("reliabot_auto_mode", False)
+            
             result = self.ai_assistant.chat_with_reliabot(
                 user_message=prompt,
-                thread_id=current_thread
+                thread_id=current_thread,
+                current_module=current_module,
+                auto_mode=auto_mode
             )
             
             # Check for errors

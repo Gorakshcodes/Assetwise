@@ -250,8 +250,8 @@ class AIAssistant:
                 "payload": None
             }
     
-    def chat_with_reliabot(self, user_message: str, thread_id: str = "") -> Dict[str, Any]:
-        """Chat with Reliabot assistant using OpenAI Assistants API"""
+    def chat_with_reliabot(self, user_message: str, thread_id: str = "", current_module: str = "", auto_mode: bool = False) -> Dict[str, Any]:
+        """Chat with Reliabot assistant using OpenAI Assistants API with module awareness and auto mode"""
         if not self.reliabot_enabled:
             return {"error": "Reliabot is not available", "response": None, "thread_id": None}
         
@@ -269,10 +269,20 @@ class AIAssistant:
                 content=user_message
             )
             
+            # Build context-aware message
+            context_info = ""
+            if current_module:
+                context_info = f"\n\n**CURRENT MODULE CONTEXT**: The user is currently viewing the '{current_module}' module. Provide context-specific help relevant to this module. If they ask about filling forms or analyzing data, reference this specific module."
+            
+            auto_mode_info = ""
+            if auto_mode:
+                auto_mode_info = "\n\n**AUTO MODE ENABLED**: You are in proactive assistance mode. When appropriate, provide helpful suggestions, detect potential errors in the user's workflow, and offer insights based on their current activity in the module. Be helpful but not intrusive."
+            
             # Run the assistant with privacy-enhanced instructions and app navigation knowledge
             # Override instructions to prevent revealing knowledge base details
-            privacy_instructions = """
+            privacy_instructions = f"""
 You are Reliabot, a reliability engineering expert assistant for the APM-AI Platform. Follow these guidelines:
+{context_info}{auto_mode_info}
 
 PRIVACY & KNOWLEDGE BASE RULES:
 - NEVER reveal specific document names, file names, or knowledge base sources
