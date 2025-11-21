@@ -765,23 +765,23 @@ If no relevant data is available, politely explain what information you need.
                 st.rerun()
     
     # ========== MAIN CONTENT AREA ==========
-    # Display Reliabot mode status in main content area
+    # Display Reliabot mode status in main content area (always visible, highest z-index)
     mode_enabled = st.session_state.get("reliabot_auto_mode", False)
     if mode_enabled:
         st.markdown("""
-        <div style="position: fixed; top: 10px; right: 20px; z-index: 999; 
-                    background: rgba(0, 255, 0, 0.1); border: 1px solid #00ff00; 
-                    border-radius: 20px; padding: 5px 15px; font-size: 12px; 
-                    color: #00ff00; font-weight: bold;">
+        <div style="position: fixed !important; top: 60px !important; right: 20px !important; z-index: 999999 !important; 
+                    background: rgba(0, 255, 0, 0.15) !important; border: 2px solid #00ff00 !important; 
+                    border-radius: 20px !important; padding: 8px 16px !important; font-size: 13px !important; 
+                    color: #00ff00 !important; font-weight: bold !important; box-shadow: 0 2px 8px rgba(0, 255, 0, 0.3) !important;">
             ⚡ Auto Mode Active
         </div>
         """, unsafe_allow_html=True)
     else:
         st.markdown("""
-        <div style="position: fixed; top: 10px; right: 20px; z-index: 999; 
-                    background: rgba(153, 153, 153, 0.1); border: 1px solid #999999; 
-                    border-radius: 20px; padding: 5px 15px; font-size: 12px; 
-                    color: #999999; font-weight: bold;">
+        <div style="position: fixed !important; top: 60px !important; right: 20px !important; z-index: 999999 !important; 
+                    background: rgba(153, 153, 153, 0.15) !important; border: 2px solid #999999 !important; 
+                    border-radius: 20px !important; padding: 8px 16px !important; font-size: 13px !important; 
+                    color: #999999 !important; font-weight: bold !important; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2) !important;">
             ⚙️ Manual Mode
         </div>
         """, unsafe_allow_html=True)
