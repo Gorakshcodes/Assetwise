@@ -820,10 +820,7 @@ If no relevant data is available, politely explain what information you need.
         dashboard = Dashboard(db_manager)
         dashboard.render_analytics()
     
-    # Footer
-    st.sidebar.markdown("---")
-    st.sidebar.markdown("**APM-AI v1.0**")
-    st.sidebar.markdown("Powered by AI & OREDA Data")
+    # Footer removed - sidebar branding relocated to user details section
 
 if __name__ == "__main__":
     main()

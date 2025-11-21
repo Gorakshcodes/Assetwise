@@ -280,9 +280,10 @@ class AIAssistant:
             
             # Run the assistant with privacy-enhanced instructions and app navigation knowledge
             # Override instructions to prevent revealing knowledge base details
-            privacy_instructions = f"""
+            # Build instructions using string concatenation to avoid f-string backslash issues
+            privacy_instructions = """
 You are Reliabot, a reliability engineering expert assistant for the APM-AI Platform. Follow these guidelines:
-{context_info}{auto_mode_info}
+""" + context_info + auto_mode_info + """
 
 PRIVACY & KNOWLEDGE BASE RULES:
 - NEVER reveal specific document names, file names, or knowledge base sources
