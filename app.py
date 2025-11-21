@@ -765,6 +765,27 @@ If no relevant data is available, politely explain what information you need.
                 st.rerun()
     
     # ========== MAIN CONTENT AREA ==========
+    # Display Reliabot mode status in main content area
+    mode_enabled = st.session_state.get("reliabot_auto_mode", False)
+    if mode_enabled:
+        st.markdown("""
+        <div style="position: fixed; top: 10px; right: 20px; z-index: 999; 
+                    background: rgba(0, 255, 0, 0.1); border: 1px solid #00ff00; 
+                    border-radius: 20px; padding: 5px 15px; font-size: 12px; 
+                    color: #00ff00; font-weight: bold;">
+            ⚡ Auto Mode Active
+        </div>
+        """, unsafe_allow_html=True)
+    else:
+        st.markdown("""
+        <div style="position: fixed; top: 10px; right: 20px; z-index: 999; 
+                    background: rgba(153, 153, 153, 0.1); border: 1px solid #999999; 
+                    border-radius: 20px; padding: 5px 15px; font-size: 12px; 
+                    color: #999999; font-weight: bold;">
+            ⚙️ Manual Mode
+        </div>
+        """, unsafe_allow_html=True)
+    
     # Main content area for different pages
     if page == "🔐 Admin Panel":
         render_admin_panel()
