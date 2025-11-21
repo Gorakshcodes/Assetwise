@@ -19,20 +19,18 @@ from modules.ai_assistant import AIAssistant
 class ReliabotCLI:
     """Fullscreen Reliabot CLI with Replit-style UI and dynamic status indicators"""
     
-    # AI Status indicators (like Replit Agent)
+    # AI Status indicators
     STATUS_INDICATORS = [
-        "🤔 Thinking",
-        "🔍 Analyzing",
-        "📊 Processing data",
-        "⚡ Strategising",
-        "✨ Vibing with your idea",
-        "🎯 Planning approach",
-        "🧠 Computing solutions",
-        "🔬 Investigating",
-        "💡 Generating insights",
-        "🎨 Crafting response",
-        "🚀 Optimizing",
-        "🔧 Working on it"
+        "Thinking",
+        "Analyzing",
+        "Processing data",
+        "Strategizing",
+        "Planning approach",
+        "Computing solutions",
+        "Investigating",
+        "Generating insights",
+        "Crafting response",
+        "Optimizing"
     ]
     
     def __init__(self):
@@ -55,139 +53,83 @@ class ReliabotCLI:
     def render(self):
         """Main render function for Reliabot CLI"""
         
-        # Add Replit-style CSS with modern font and animations
+        # Professional standard CSS
         st.markdown("""
         <style>
-        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
-        
-        /* Replit-style modern font */
+        /* Professional standard font */
         .reliabot-main {
-            font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-            font-size: 16px;
-            line-height: 1.6;
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
+            font-size: 14px;
+            line-height: 1.5;
+            color: #333333;
         }
         
-        /* Clean header styling */
+        /* Header styling */
         .reliabot-header {
-            font-size: 2rem;
-            font-weight: 700;
-            color: #1a1a1a;
+            font-size: 28px;
+            font-weight: 600;
+            color: #1f2937;
             margin-bottom: 0.5rem;
-            font-family: 'Inter', sans-serif;
+            margin-top: 0;
         }
         
-        /* Tab-style topic selector */
-        .topic-tab {
-            display: inline-block;
-            padding: 0.5rem 1.2rem;
-            margin-right: 0.5rem;
-            border-radius: 8px;
-            background: #f5f5f5;
-            border: 1px solid #e0e0e0;
-            cursor: pointer;
-            transition: all 0.2s ease;
-            font-weight: 500;
-        }
-        
-        .topic-tab:hover {
-            background: #e8e8e8;
-            border-color: #d0d0d0;
-        }
-        
-        .topic-tab.active {
-            background: #4A9EFF;
-            color: white;
-            border-color: #4A9EFF;
-        }
-        
-        /* Large text area styling */
+        /* Text area styling */
         .stTextArea textarea {
-            font-size: 1.1rem !important;
-            font-family: 'Inter', sans-serif !important;
-            border-radius: 12px !important;
-            border: 2px solid #e0e0e0 !important;
-            padding: 1.5rem !important;
+            font-size: 14px !important;
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif !important;
+            border-radius: 4px !important;
+            border: 1px solid #d1d5db !important;
+            padding: 12px !important;
             min-height: 200px !important;
-            transition: border-color 0.2s ease !important;
         }
         
         .stTextArea textarea:focus {
-            border-color: #4A9EFF !important;
-            box-shadow: 0 0 0 3px rgba(74, 158, 255, 0.1) !important;
+            border-color: #3b82f6 !important;
+            box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.1) !important;
         }
         
-        /* Start chat button styling */
-        .start-chat-btn {
-            background: linear-gradient(135deg, #4A9EFF 0%, #357ABD 100%);
-            color: white;
-            font-weight: 600;
-            font-size: 1.1rem;
-            padding: 0.8rem 2rem;
-            border-radius: 10px;
-            border: none;
-            box-shadow: 0 4px 12px rgba(74, 158, 255, 0.3);
-            transition: all 0.2s ease;
-        }
-        
-        .start-chat-btn:hover {
-            transform: translateY(-2px);
-            box-shadow: 0 6px 16px rgba(74, 158, 255, 0.4);
-        }
-        
-        /* Status indicator animation */
-        @keyframes pulse {
-            0%, 100% { opacity: 1; }
-            50% { opacity: 0.5; }
-        }
-        
-        .status-indicator {
-            display: inline-flex;
-            align-items: center;
-            gap: 0.5rem;
-            padding: 0.6rem 1.2rem;
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-            color: white;
-            border-radius: 20px;
+        /* Button styling */
+        .stButton > button {
+            font-size: 14px !important;
+            padding: 8px 16px !important;
+            border-radius: 4px !important;
             font-weight: 500;
-            animation: pulse 2s ease-in-out infinite;
+        }
+        
+        /* Status indicator */
+        .status-indicator {
+            display: inline-block;
+            padding: 8px 12px;
+            background: #f3f4f6;
+            border-radius: 4px;
+            font-weight: 500;
             margin: 1rem 0;
-            font-family: 'Inter', sans-serif;
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+            font-size: 14px;
+            color: #374151;
         }
         
         /* Chat message styling */
         .chat-message {
-            font-family: 'Inter', sans-serif;
-            font-size: 1rem;
-            line-height: 1.7;
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+            font-size: 14px;
+            line-height: 1.6;
+            color: #1f2937;
         }
         
-        /* Quick action buttons */
-        .quick-action {
-            display: inline-flex;
-            align-items: center;
-            gap: 0.5rem;
-            padding: 0.6rem 1.2rem;
-            background: white;
-            border: 2px solid #e0e0e0;
-            border-radius: 10px;
-            font-weight: 500;
-            transition: all 0.2s ease;
-            cursor: pointer;
-            font-family: 'Inter', sans-serif;
-        }
-        
-        .quick-action:hover {
-            border-color: #4A9EFF;
-            background: #f8fbff;
-        }
-        
-        /* Output container styling */
+        /* Output container */
         .output-container {
             background: #f9fafb;
-            border-radius: 12px;
-            padding: 1.5rem;
+            border-radius: 4px;
+            padding: 12px;
             margin: 1rem 0;
             border: 1px solid #e5e7eb;
+        }
+        
+        /* Download button styling */
+        .stDownloadButton > button {
+            font-size: 13px !important;
+            padding: 6px 12px !important;
         }
         </style>
         """, unsafe_allow_html=True)
@@ -204,8 +146,8 @@ class ReliabotCLI:
         st.markdown('<div class="reliabot-main">', unsafe_allow_html=True)
         
         # Header
-        st.markdown('<h1 class="reliabot-header">💬 Reliabot CLI</h1>', unsafe_allow_html=True)
-        st.caption("Command-driven AI assistant for Asset Performance Management - Just tell me what you need")
+        st.markdown('<h1 class="reliabot-header">Reliabot CLI</h1>', unsafe_allow_html=True)
+        st.write("Command-driven AI assistant for Asset Performance Management - Just tell me what you need")
         
         st.markdown("<br>", unsafe_allow_html=True)
         
@@ -225,7 +167,7 @@ class ReliabotCLI:
         
         with col1:
             # File upload button only
-            if st.button("📎 Attach Files", help="Upload documents for analysis"):
+            if st.button("Attach Files", help="Upload documents for analysis"):
                 st.session_state.show_file_upload = not st.session_state.get('show_file_upload', False)
                 st.rerun()
         
@@ -260,7 +202,7 @@ class ReliabotCLI:
                     "type": uploaded_file.type,
                     "size": uploaded_file.size
                 })
-                st.success(f"✅ Uploaded: {uploaded_file.name}")
+                st.success(f"Uploaded: {uploaded_file.name}")
         
         # Example commands
         st.markdown("<br><br>", unsafe_allow_html=True)
@@ -284,16 +226,16 @@ class ReliabotCLI:
         col1, col2, col3 = st.columns([1, 4, 1])
         
         with col1:
-            if st.button("← Back", type="secondary"):
+            if st.button("Back", type="secondary"):
                 st.session_state.cli_chat_active = False
                 st.session_state.cli_thread_id = None
                 st.rerun()
         
         with col2:
-            st.markdown("### 💬 Reliabot CLI - Command Mode")
+            st.markdown("### Reliabot CLI - Command Mode")
         
         with col3:
-            if st.button("🗑️ Clear", type="secondary"):
+            if st.button("Clear", type="secondary"):
                 st.session_state.cli_messages = []
                 st.session_state.cli_chat_active = False
                 st.session_state.cli_thread_id = None
@@ -318,7 +260,7 @@ class ReliabotCLI:
                             f"Reliabot Analysis - Message {idx+1}"
                         )
                         st.download_button(
-                            label="📄 Download as PDF",
+                            label="Download as PDF",
                             data=pdf_data,
                             file_name=f"reliabot_output_{idx+1}.pdf",
                             mime="application/pdf",
@@ -374,7 +316,7 @@ class ReliabotCLI:
         
         # Export button
         if st.session_state.cli_messages:
-            if st.button("📥 Export Chat History", use_container_width=True):
+            if st.button("Export Chat History", use_container_width=True):
                 self._export_chat_history()
         
         st.markdown('</div>', unsafe_allow_html=True)
