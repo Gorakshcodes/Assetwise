@@ -119,38 +119,53 @@ def main():
     
     # ========== SIDEBAR LAYOUT ==========
     
-    # Platform Title at top
-    st.sidebar.title("APM-AI Platform")
+    # Initialize auto mode state
+    if "reliabot_auto_mode" not in st.session_state:
+        st.session_state.reliabot_auto_mode = False
     
-    # User info at the very top
-    if current_user:
-        with st.sidebar:
-            st.markdown(f"**👤 {current_user.get('full_name', 'User')}**")
-            st.caption(f"{current_user.get('email', '')}")
-    st.sidebar.markdown("---")
+    with st.sidebar:
+        # User details and menu at top
+        if current_user:
+            user_col1, user_col2 = st.columns([4, 1])
+            with user_col1:
+                st.markdown(f"**{current_user.get('full_name', 'User')}**")
+                st.caption(f"{current_user.get('email', '')}")
+            with user_col2:
+                if st.button("⋮", key="user_menu", help="User menu"):
+                    st.session_state.show_user_menu = not st.session_state.get('show_user_menu', False)
+            
+            if st.session_state.get('show_user_menu', False):
+                st.markdown("---")
+                if st.button("Profile Settings", use_container_width=True):
+                    st.info("Profile settings coming soon")
+                if st.button("Preferences", use_container_width=True):
+                    st.info("Preferences coming soon")
+                st.markdown("---")
+        
+        st.markdown("---")
     
     # Main navigation menu
-    st.sidebar.subheader("📋 Main Menu")
+    st.sidebar.subheader("Main Menu")
     
     # Build menu options based on admin status
     menu_options = [
-        "🏠 Dashboard",
-        "💬 Reliabot CLI",
-        "🏗️ Project Reliability Support",
-        "⚠️ FMEA Generator",
-        "🔧 RCM Generator",
-        "🔍 Equipment Criticality",
-        "🔧 PM Optimization", 
-        "📊 Bad Actor Analysis",
-        "🔬 Root Cause Analysis",
-        "📁 Data Management",
-        "🔗 SAP Integration",
-        "📈 Reports & Analytics"
+        "Dashboard",
+        "Reliabot CLI",
+        "Project Reliability Support",
+        "FMEA Generator",
+        "RCM Generator",
+        "Equipment Criticality",
+        "PM Optimization", 
+        "Bad Actor Analysis",
+        "Root Cause Analysis",
+        "Data Management",
+        "SAP Integration",
+        "Reports & Analytics"
     ]
     
     # Add Admin Panel option for admin users
     if current_user and current_user.get('is_admin', False):
-        menu_options.insert(0, "🔐 Admin Panel")
+        menu_options.insert(0, "Admin Panel")
     
     page = st.sidebar.selectbox(
         "Navigate to:",
@@ -180,24 +195,31 @@ def main():
         st.session_state.show_attachment_panel = False
     
     with st.sidebar:
-        # Reliabot Header with status indicator and + button (ChatGPT/Replit style)
-        header_col1, header_col2, header_col3 = st.columns([1, 5, 1])
+        # Reliabot Header with logo, status, and controls
+        header_col1, header_col2, header_col3, header_col4 = st.columns([0.8, 3.5, 0.7, 1])
         
         with header_col1:
-            # Neon green indicator if connected, red otherwise
-            if ai_assistant.reliabot_enabled:
-                st.markdown('<div style="width: 20px; height: 20px; background: #00ff00; border-radius: 50%; box-shadow: 0 0 10px #00ff00;"></div>', unsafe_allow_html=True)
-            else:
-                st.markdown('<div style="width: 20px; height: 20px; background: #ff0000; border-radius: 50%;"></div>', unsafe_allow_html=True)
+            # Robot logo (simple text-based)
+            auto_color = "#00ff00" if st.session_state.reliabot_auto_mode else "#999999"
+            st.markdown(f'<div style="font-size: 24px; text-align: center;">🤖</div>', unsafe_allow_html=True)
         
         with header_col2:
             st.markdown("### Reliabot")
         
         with header_col3:
-            # + button for adding custom assistant
-            if st.button("➕", key="add_custom_assistant", help="Add custom AI assistant"):
-                st.session_state.show_custom_assistant = True
+            # Auto/Manual toggle - green when Auto
+            toggle_color = "#00ff00" if st.session_state.reliabot_auto_mode else "#cccccc"
+            if st.button("A/M", key="auto_manual_toggle", help="Toggle Auto/Manual mode"):
+                st.session_state.reliabot_auto_mode = not st.session_state.reliabot_auto_mode
                 st.rerun()
+            st.caption("Auto" if st.session_state.reliabot_auto_mode else "Mnl")
+        
+        with header_col4:
+            # Status indicator - green if connected, red if offline
+            if ai_assistant.reliabot_enabled:
+                st.markdown('<div style="width: 16px; height: 16px; background: #00ff00; border-radius: 50%; box-shadow: 0 0 8px #00ff00; margin-top: 8px;"></div>', unsafe_allow_html=True)
+            else:
+                st.markdown('<div style="width: 16px; height: 16px; background: #ff0000; border-radius: 50%; margin-top: 8px;"></div>', unsafe_allow_html=True)
         
         # Small status text
         if st.session_state.reliabot_uploads:
@@ -219,12 +241,12 @@ def main():
         ctrl_cols = st.columns([1, 1, 1, 1])
         
         with ctrl_cols[0]:
-            if st.button("📎", key="attach_btn", help="Attach files", use_container_width=True):
+            if st.button("Attach", key="attach_btn", help="Attach files", use_container_width=True):
                 st.session_state.show_attachment_panel = not st.session_state.show_attachment_panel
                 st.rerun()
         
         with ctrl_cols[1]:
-            if st.button("🗑️", key="clear_chat_icon", help="Clear chat", use_container_width=True):
+            if st.button("Clear", key="clear_chat_icon", help="Clear chat", use_container_width=True):
                 st.session_state.reliabot_messages = []
                 st.session_state.reliabot_thread_id = None
                 st.rerun()
@@ -232,7 +254,7 @@ def main():
         # Quick action buttons (only show if files are uploaded)
         if st.session_state.reliabot_uploads:
             with ctrl_cols[2]:
-                if st.button("⚡ FMEA", use_container_width=True, key="quick_fmea", help="Extract FMEA"):
+                if st.button("FMEA", use_container_width=True, key="quick_fmea", help="Extract FMEA"):
                     if st.session_state.reliabot_thread_id:
                         with st.spinner("Extracting..."):
                             result = ai_assistant.extract_fmea_data_simple(st.session_state.reliabot_thread_id)
@@ -251,7 +273,7 @@ def main():
                                 st.rerun()
             
             with ctrl_cols[3]:
-                if st.button("⚡ RCM", use_container_width=True, key="quick_rcm", help="Extract RCM"):
+                if st.button("RCM", use_container_width=True, key="quick_rcm", help="Extract RCM"):
                     if st.session_state.reliabot_thread_id:
                         with st.spinner("Extracting..."):
                             result = ai_assistant.extract_rcm_data_simple(st.session_state.reliabot_thread_id)
@@ -272,7 +294,7 @@ def main():
         # Attachment panel (toggleable like Replit)
         if st.session_state.show_attachment_panel:
             with st.container():
-                st.markdown("##### 📎 Attach Files")
+                st.markdown("##### Attach Files")
                 
                 uploaded_file = st.file_uploader(
                     "Choose file",
@@ -287,7 +309,7 @@ def main():
                     if file_size_mb > 10:
                         st.error(f"File too large ({file_size_mb:.1f}MB). Max 10MB.")
                     else:
-                        st.info(f"📄 {uploaded_file.name} ({file_size_mb:.2f}MB)")
+                        st.info(f"{uploaded_file.name} ({file_size_mb:.2f}MB)")
                         
                         col1, col2 = st.columns(2)
                         with col1:
@@ -317,7 +339,7 @@ def main():
                                     
                                     st.session_state.reliabot_messages.append({
                                         "role": "assistant",
-                                        "content": f"📎 Uploaded: **{uploaded_file.name}**"
+                                        "content": f"Uploaded: **{uploaded_file.name}**"
                                     })
                                     st.session_state.show_attachment_panel = False
                                     st.rerun()
@@ -332,7 +354,7 @@ def main():
                     for idx, upload in enumerate(st.session_state.reliabot_uploads):
                         col1, col2 = st.columns([4, 1])
                         with col1:
-                            st.caption(f"📄 {upload['filename']}")
+                            st.caption(f"{upload['filename']}")
                         with col2:
                             if st.button("×", key=f"remove_{idx}", help="Remove"):
                                 st.session_state.reliabot_uploads.pop(idx)
@@ -572,16 +594,11 @@ If no relevant data is available, politely explain what information you need.
     
     # Logout button at bottom
     st.sidebar.markdown("---")
-    if st.sidebar.button("🚪 Logout", use_container_width=True):
+    if st.sidebar.button("Logout", use_container_width=True):
         email_sender = get_email_sender()
         auth_manager = AuthenticationManager(email_sender=email_sender)
         auth_manager.logout_user()
         st.rerun()
-    
-    # Footer
-    st.sidebar.markdown("---")
-    st.sidebar.caption("**APM-AI v1.0**")
-    st.sidebar.caption("Powered by AI & Reliability Standards")
     
     # Handle Custom Assistant interface (shown when user clicks Custom button)
     if "show_custom_assistant" in st.session_state and st.session_state.show_custom_assistant:
