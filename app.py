@@ -209,12 +209,22 @@ def main():
             st.markdown("### Reliabot")
         
         with header_col3:
-            # Auto/Manual toggle - green when Auto
-            toggle_color = "#00ff00" if st.session_state.reliabot_auto_mode else "#cccccc"
-            if st.button("A/M", key="auto_manual_toggle", help="Toggle Auto/Manual mode"):
+            # Auto/Manual toggle - shows current mode
+            mode_text = "Auto" if st.session_state.reliabot_auto_mode else "Mnl"
+            mode_color = "#00ff00" if st.session_state.reliabot_auto_mode else "#999999"
+            
+            # Display mode button with current state
+            button_html = f"""
+            <div style="text-align: center; margin-top: 8px;">
+                <div style="font-size: 11px; color: {mode_color}; font-weight: bold;">{mode_text}</div>
+            </div>
+            """
+            
+            if st.button("⚙️", key="auto_manual_toggle", help="Toggle Auto/Manual mode", use_container_width=True):
                 st.session_state.reliabot_auto_mode = not st.session_state.reliabot_auto_mode
                 st.rerun()
-            st.caption("Auto" if st.session_state.reliabot_auto_mode else "Mnl")
+            
+            st.markdown(button_html, unsafe_allow_html=True)
         
         with header_col4:
             # Status indicator - green if connected, red if offline
@@ -364,16 +374,18 @@ def main():
     
     # Auto mode proactive suggestions
     with st.sidebar:
-        if st.session_state.get("reliabot_auto_mode", False) and ai_assistant.reliabot_enabled:
-            # Check if we should provide proactive suggestions
-            current_module = st.session_state.get("current_page", "")
-            
-            # Initialize auto mode state
-            if "last_auto_suggestion_module" not in st.session_state:
-                st.session_state.last_auto_suggestion_module = ""
-            
-            # Provide suggestions when user navigates to a new module
-            if current_module and current_module != st.session_state.last_auto_suggestion_module:
+        # CRITICAL: Only generate proactive suggestions when Auto mode is explicitly enabled
+        current_module = st.session_state.get("current_page", "")
+        auto_mode_enabled = st.session_state.get("reliabot_auto_mode", False)
+        
+        # Initialize auto mode tracking
+        if "last_auto_suggestion_module" not in st.session_state:
+            st.session_state.last_auto_suggestion_module = ""
+        
+        # Double-check: Auto mode must be ON and Reliabot must be available
+        if auto_mode_enabled and ai_assistant.reliabot_enabled and current_module:
+            # Provide suggestions when user navigates to a new module (only in Auto mode)
+            if current_module != st.session_state.last_auto_suggestion_module:
                 st.session_state.last_auto_suggestion_module = current_module
                 
                 # Generate proactive suggestion based on module
