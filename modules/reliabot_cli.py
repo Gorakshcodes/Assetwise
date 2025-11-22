@@ -9,6 +9,8 @@ from io import BytesIO
 import base64
 import time
 import random
+import numpy as np
+from scipy import stats
 from reportlab.lib.pagesizes import letter
 from reportlab.lib import colors
 from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer
@@ -208,11 +210,17 @@ class ReliabotCLI:
         st.markdown("<br><br>", unsafe_allow_html=True)
         st.markdown("### Example Commands")
         st.markdown("""
+        **Analysis & Reports:**
         - "Create a FMEA for centrifugal pump P-101"
         - "Generate RCM analysis for heat exchanger"
         - "Perform root cause analysis for motor failure"
         - "Analyze bad actors in my maintenance data"
-        - "What is the criticality of my compressor?"
+        
+        **Reliability Charts:**
+        - "Show me a Weibull distribution for beta=2, eta=1000 hours"
+        - "Generate a bathtub curve for product lifecycle"
+        - "Create a reliability growth chart for 10 iterations"
+        - "Plot failure rate trends for my equipment"
         """)
         
         st.markdown('</div>', unsafe_allow_html=True)
@@ -428,6 +436,176 @@ class ReliabotCLI:
                 "output": None,
                 "error": True
             }
+    
+    def generate_weibull_chart(self, beta: float = 2.0, eta: float = 1000.0, title: str = "Weibull Distribution Analysis") -> Dict:
+        """
+        Generate comprehensive Weibull distribution charts
+        
+        Args:
+            beta: Shape parameter (β) - controls curve shape
+                  β < 1: Decreasing failure rate (infant mortality)
+                  β = 1: Constant failure rate (exponential)
+                  β > 1: Increasing failure rate (wear-out)
+            eta: Scale parameter (η) - characteristic life in hours
+            title: Chart title
+        """
+        # Time range
+        t = np.linspace(0.01, eta * 3, 500)
+        
+        # Weibull reliability function: R(t) = exp(-(t/eta)^beta)
+        reliability = np.exp(-(t/eta)**beta)
+        
+        # Failure probability (CDF): F(t) = 1 - R(t)
+        failure_prob = 1 - reliability
+        
+        # Probability density function: f(t) = (beta/eta) * (t/eta)^(beta-1) * exp(-(t/eta)^beta)
+        pdf = (beta/eta) * (t/eta)**(beta-1) * np.exp(-(t/eta)**beta)
+        
+        # Hazard rate (failure rate): h(t) = (beta/eta) * (t/eta)^(beta-1)
+        hazard_rate = (beta/eta) * (t/eta)**(beta-1)
+        
+        # Create subplot figure
+        from plotly.subplots import make_subplots
+        fig = make_subplots(
+            rows=2, cols=2,
+            subplot_titles=('Reliability Function R(t)', 'Failure Probability F(t)',
+                          'Probability Density f(t)', 'Hazard Rate h(t)'),
+            vertical_spacing=0.12,
+            horizontal_spacing=0.1
+        )
+        
+        # Reliability function
+        fig.add_trace(go.Scatter(x=t, y=reliability, name='R(t)', 
+                                line=dict(color='#2563eb', width=2.5)), row=1, col=1)
+        
+        # Failure probability
+        fig.add_trace(go.Scatter(x=t, y=failure_prob, name='F(t)', 
+                                line=dict(color='#dc2626', width=2.5)), row=1, col=2)
+        
+        # PDF
+        fig.add_trace(go.Scatter(x=t, y=pdf, name='f(t)', 
+                                line=dict(color='#16a34a', width=2.5)), row=2, col=1)
+        
+        # Hazard rate
+        fig.add_trace(go.Scatter(x=t, y=hazard_rate, name='h(t)', 
+                                line=dict(color='#ea580c', width=2.5)), row=2, col=2)
+        
+        # Update axes
+        fig.update_xaxes(title_text="Time (hours)", row=1, col=1)
+        fig.update_xaxes(title_text="Time (hours)", row=1, col=2)
+        fig.update_xaxes(title_text="Time (hours)", row=2, col=1)
+        fig.update_xaxes(title_text="Time (hours)", row=2, col=2)
+        
+        fig.update_yaxes(title_text="Reliability", row=1, col=1)
+        fig.update_yaxes(title_text="Probability", row=1, col=2)
+        fig.update_yaxes(title_text="Density", row=2, col=1)
+        fig.update_yaxes(title_text="Failure Rate", row=2, col=2)
+        
+        # Overall layout
+        fig.update_layout(
+            title_text=f"{title}<br><sub>β={beta}, η={eta} hours</sub>",
+            height=700,
+            showlegend=False,
+            font=dict(family='Inter, sans-serif', size=12)
+        )
+        
+        # Create data table
+        df = pd.DataFrame({
+            'Time (hours)': t[::50],
+            'Reliability R(t)': reliability[::50],
+            'Failure Prob F(t)': failure_prob[::50],
+            'Hazard Rate h(t)': hazard_rate[::50]
+        })
+        
+        return {
+            "type": "chart",
+            "data": df,
+            "figure": fig
+        }
+    
+    def generate_bathtub_curve(self, title: str = "Bathtub Curve - Product Life Cycle") -> Dict:
+        """Generate the classic bathtub curve showing failure rate over product lifetime"""
+        t = np.linspace(0, 100, 500)
+        
+        # Bathtub curve: high at start (infant mortality), low in middle (useful life), high at end (wear-out)
+        infant_mortality = 2.5 * np.exp(-t/10)
+        useful_life = 0.3 * np.ones_like(t)
+        wear_out = 0.001 * t**2
+        
+        failure_rate = infant_mortality + useful_life + wear_out
+        
+        fig = go.Figure()
+        
+        # Overall bathtub curve
+        fig.add_trace(go.Scatter(x=t, y=failure_rate, name='Failure Rate',
+                                line=dict(color='#1e40af', width=3),
+                                fill='tozeroy', fillcolor='rgba(30, 64, 175, 0.1)'))
+        
+        # Add phase annotations
+        fig.add_vrect(x0=0, x1=20, fillcolor="rgba(239, 68, 68, 0.1)", 
+                     annotation_text="Infant Mortality", annotation_position="top left")
+        fig.add_vrect(x0=20, x1=75, fillcolor="rgba(34, 197, 94, 0.1)", 
+                     annotation_text="Useful Life", annotation_position="top")
+        fig.add_vrect(x0=75, x1=100, fillcolor="rgba(251, 146, 60, 0.1)", 
+                     annotation_text="Wear-Out", annotation_position="top right")
+        
+        fig.update_layout(
+            title=title,
+            xaxis_title="Product Life Cycle (%)",
+            yaxis_title="Failure Rate λ(t)",
+            height=450,
+            font=dict(family='Inter, sans-serif', size=13),
+            showlegend=False
+        )
+        
+        df = pd.DataFrame({
+            'Life Cycle (%)': t,
+            'Failure Rate': failure_rate
+        })
+        
+        return {
+            "type": "chart",
+            "data": df,
+            "figure": fig
+        }
+    
+    def generate_reliability_growth_curve(self, iterations: int = 10, title: str = "Reliability Growth Curve") -> Dict:
+        """Generate reliability growth curve showing improvement over design iterations"""
+        n = np.arange(1, iterations + 1)
+        
+        # Duane model: MTBF growth with lambda = a * t^(-b)
+        # Simulating MTBF improvement
+        mtbf = 500 * (1 - np.exp(-0.4 * n))  # Asymptotic approach to target
+        reliability = 1 - np.exp(-1000/mtbf)  # Reliability at mission time = 1000 hours
+        
+        fig = go.Figure()
+        
+        # MTBF growth
+        fig.add_trace(go.Scatter(x=n, y=mtbf, name='MTBF',
+                                mode='lines+markers',
+                                line=dict(color='#059669', width=2.5),
+                                marker=dict(size=8)))
+        
+        fig.update_layout(
+            title=title,
+            xaxis_title="Design Iteration",
+            yaxis_title="MTBF (hours)",
+            height=400,
+            font=dict(family='Inter, sans-serif', size=13),
+            showlegend=False
+        )
+        
+        df = pd.DataFrame({
+            'Iteration': n,
+            'MTBF (hours)': mtbf,
+            'Reliability': reliability
+        })
+        
+        return {
+            "type": "chart",
+            "data": df,
+            "figure": fig
+        }
     
     def _generate_sample_visualization(self, prompt: str) -> Dict:
         """Generate sample visualization"""
