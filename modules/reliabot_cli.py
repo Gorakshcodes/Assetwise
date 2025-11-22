@@ -388,26 +388,69 @@ class ReliabotCLI:
             # CRITICAL FIX #3: Detect visualization/table intents from response
             output = None
             
-            # Check if user or AI response indicates need for visualization
-            wants_viz = any(word in prompt.lower() for word in ['chart', 'graph', 'plot', 'visualize', 'show data', 'show me', 'failure rate'])
-            wants_table = any(word in prompt.lower() for word in ['table', 'list', 'summary', 'matrix', 'fmea'])
-            
-            # Also check if AI suggests visualization
-            if 'visualization' in human_text.lower() or 'chart' in human_text.lower():
-                wants_viz = True
-            if 'table' in human_text.lower() or 'matrix' in human_text.lower():
-                wants_table = True
-            
-            # Generate output if requested (with error handling)
+            # CRITICAL FIX #4: Intelligent chart detection and routing
             output = None
             viz_error_msg = None
+            
             try:
-                if wants_viz:
+                # Detect specific chart types from user request
+                prompt_lower = prompt.lower()
+                
+                # Weibull distribution charts
+                if any(word in prompt_lower for word in ['weibull', 'reliability function', 'hazard rate', 'failure probability']):
+                    # Extract parameters if provided
+                    import re
+                    beta = 2.0  # Default shape parameter
+                    eta = 1000.0  # Default scale parameter
+                    
+                    # Try to extract beta parameter
+                    beta_match = re.search(r'beta\s*[=:]\s*(\d+\.?\d*)', prompt_lower)
+                    if beta_match:
+                        beta = float(beta_match.group(1))
+                    
+                    # Try to extract eta parameter  
+                    eta_match = re.search(r'eta\s*[=:]\s*(\d+\.?\d*)', prompt_lower)
+                    if eta_match:
+                        eta = float(eta_match.group(1))
+                    
+                    # Also check for "shape" and "scale" keywords
+                    shape_match = re.search(r'shape\s*[=:]\s*(\d+\.?\d*)', prompt_lower)
+                    if shape_match:
+                        beta = float(shape_match.group(1))
+                    
+                    scale_match = re.search(r'scale\s*[=:]\s*(\d+\.?\d*)', prompt_lower)
+                    if scale_match:
+                        eta = float(scale_match.group(1))
+                    
+                    output = self.generate_weibull_chart(beta=beta, eta=eta)
+                
+                # Bathtub curve
+                elif any(word in prompt_lower for word in ['bathtub', 'infant mortality', 'wear-out', 'product lifecycle', 'product life cycle']):
+                    output = self.generate_bathtub_curve()
+                
+                # Reliability growth curves
+                elif any(word in prompt_lower for word in ['reliability growth', 'mtbf growth', 'improvement', 'design iteration']):
+                    # Extract iterations if provided
+                    import re
+                    iterations = 10  # Default
+                    iter_match = re.search(r'(\d+)\s*iteration', prompt_lower)
+                    if iter_match:
+                        iterations = int(iter_match.group(1))
+                    
+                    output = self.generate_reliability_growth_curve(iterations=iterations)
+                
+                # Generic charts/visualizations
+                elif any(word in prompt_lower for word in ['chart', 'graph', 'plot', 'visualize', 'show data', 'failure rate']):
                     output = self._generate_sample_visualization(prompt)
-                elif wants_table:
+                
+                # Tables
+                elif any(word in prompt_lower for word in ['table', 'list', 'summary', 'matrix', 'fmea']):
                     output = self._generate_sample_table(prompt)
+                
             except Exception as viz_error:
-                print(f"ERROR generating visualization: {viz_error}")
+                import traceback
+                error_details = traceback.format_exc()
+                print(f"ERROR generating visualization: {error_details}")
                 viz_error_msg = f"\n\n⚠️ I encountered an error generating the visualization: {str(viz_error)}\n\nPlease try rephrasing your request or ask for a different type of output."
                 output = None
             
@@ -465,7 +508,6 @@ class ReliabotCLI:
         hazard_rate = (beta/eta) * (t/eta)**(beta-1)
         
         # Create subplot figure
-        from plotly.subplots import make_subplots
         fig = make_subplots(
             rows=2, cols=2,
             subplot_titles=('Reliability Function R(t)', 'Failure Probability F(t)',
