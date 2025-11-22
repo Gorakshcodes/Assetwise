@@ -170,11 +170,15 @@ def main():
     page = st.sidebar.selectbox(
         "Navigate to:",
         menu_options,
-        label_visibility="collapsed"
+        label_visibility="collapsed",
+        key="main_menu_selection"
     )
     
     # Track current page for Reliabot context awareness
     st.session_state.current_page = page
+    
+    # Debug: Show current page selection (remove after verification)
+    # st.sidebar.caption(f"Selected: {page}")
     
     st.sidebar.markdown("---")
     
@@ -787,46 +791,46 @@ If no relevant data is available, politely explain what information you need.
         """, unsafe_allow_html=True)
     
     # Main content area for different pages
-    if page == "🔐 Admin Panel":
+    if page == "Admin Panel":
         render_admin_panel()
     
-    elif page == "🏠 Dashboard":
+    elif page == "Dashboard":
         dashboard = Dashboard(db_manager)
         dashboard.render()
     
-    elif page == "💬 Reliabot CLI":
+    elif page == "Reliabot CLI":
         reliabot_cli = ReliabotCLI()
         reliabot_cli.render()
     
-    elif page == "🏗️ Project Reliability Support":
+    elif page == "Project Reliability Support":
         project_support = ProjectReliabilitySupport(db_manager, ai_assistant)
         project_support.render()
     
-    elif page == "⚠️ FMEA Generator":
+    elif page == "FMEA Generator":
         fmea_gen = EnhancedFMEAGenerator(db_manager, ai_assistant)
         fmea_gen.render()
     
-    elif page == "🔧 RCM Generator":
+    elif page == "RCM Generator":
         rcm_gen = RCMGenerator(db_manager, ai_assistant)
         rcm_gen.render()
         
-    elif page == "🔍 Equipment Criticality":
+    elif page == "Equipment Criticality":
         criticality = CriticalityAnalysis(db_manager, ai_assistant)
         criticality.render()
         
-    elif page == "🔧 PM Optimization":
+    elif page == "PM Optimization":
         pm_opt = PMOptimization(db_manager, ai_assistant)
         pm_opt.render()
         
-    elif page == "📊 Bad Actor Analysis":
+    elif page == "Bad Actor Analysis":
         bad_actor = BadActorAnalysis(db_manager, ai_assistant)
         bad_actor.render()
         
-    elif page == "🔬 Root Cause Analysis":
+    elif page == "Root Cause Analysis":
         rca = RCAAnalysis(db_manager, ai_assistant)
         rca.render()
         
-    elif page == "📁 Data Management":
+    elif page == "Data Management":
         st.title("Data Management")
         
         tab1, tab2, tab3 = st.tabs(["Upload Data", "Export Data", "Failure Mode Library"])
@@ -844,11 +848,11 @@ If no relevant data is available, politely explain what information you need.
             fm_manager = FailureModeManager(db_manager)
             fm_manager.render()
     
-    elif page == "🔗 SAP Integration":
+    elif page == "SAP Integration":
         sap_integration = SAPIntegration(db_manager)
         sap_integration.render()
         
-    elif page == "📈 Reports & Analytics":
+    elif page == "Reports & Analytics":
         st.title("Reports & Analytics")
         dashboard = Dashboard(db_manager)
         dashboard.render_analytics()
