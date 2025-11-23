@@ -1748,19 +1748,35 @@ See attached Weibull distribution charts showing:
         elements.append(Spacer(1, 12))
         
         # Embed the Weibull chart if available
-        if 'chart_figure' in metrics:
+        if 'chart_figure' in metrics and metrics['chart_figure'] is not None:
+            fig = metrics['chart_figure']
             try:
-                # Convert Plotly figure to image
-                img_bytes = metrics['chart_figure'].to_image(format="png", width=700, height=600)
+                # Convert Plotly figure to image using kaleido
+                img_bytes = fig.to_image(format="png", width=700, height=600, engine="kaleido")
                 img_buffer = BytesIO(img_bytes)
                 
                 # Create image for PDF
                 img = ReportLabImage(img_buffer, width=6*inch, height=5.14*inch)
                 elements.append(img)
                 elements.append(Spacer(1, 12))
-            except Exception as e:
-                elements.append(Paragraph(f"<i>Chart rendering unavailable: {str(e)}</i>", normal_style))
-                elements.append(Spacer(1, 12))
+            except (ImportError, ValueError, RuntimeError) as e:
+                # Fallback if kaleido is not available or fails
+                try:
+                    # Try alternative static image export
+                    img_bytes = fig.to_image(format="png", width=700, height=600)
+                    img_buffer = BytesIO(img_bytes)
+                    img = ReportLabImage(img_buffer, width=6*inch, height=5.14*inch)
+                    elements.append(img)
+                    elements.append(Spacer(1, 12))
+                except Exception as inner_e:
+                    # Final fallback: informative message
+                    elements.append(Paragraph(
+                        "<i>Note: Chart visualization requires kaleido package for PDF embedding. "
+                        "Please download the chart separately or install kaleido. "
+                        f"Technical details: {str(inner_e)}</i>", 
+                        normal_style
+                    ))
+                    elements.append(Spacer(1, 12))
         
         # Add metrics summary table at end
         elements.append(PageBreak())
@@ -1844,8 +1860,22 @@ See attached Weibull distribution charts showing:
             # Return empty table instead of Spacer to satisfy type checking
             return Table([['']], colWidths=[1*inch])
         
+        # Normalize table data - ensure all rows have same column count
+        max_cols = max(len(row) for row in table_data)
+        normalized_data = []
+        for row in table_data:
+            # Pad short rows with empty strings
+            if len(row) < max_cols:
+                row = row + [''] * (max_cols - len(row))
+            # Truncate long rows
+            elif len(row) > max_cols:
+                row = row[:max_cols]
+            normalized_data.append(row)
+        
+        table_data = normalized_data
+        
         # Calculate column widths based on content
-        num_cols = len(table_data[0])
+        num_cols = max_cols
         # Available width (letter size - margins)
         available_width = 6.5 * inch
         col_width = available_width / num_cols
