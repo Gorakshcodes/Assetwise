@@ -1,0 +1,250 @@
+Below is a focused, clean, and professional Weibull Analysis Study Report template (only for Weibull).
+I’m also giving you a universal prompt you can give to any model so that it generates a detailed Weibull Analysis report on demand.
+
+⸻
+
+✅ 1. WEIBULL ANALYSIS STUDY REPORT – PROFESSIONAL TEMPLATE
+
+(Only Weibull — No RCM, No FMEA, No RCA, No PM Optimization unless directly related.)
+
+⸻
+
+📘 Weibull Analysis Study Report
+
+⸻
+
+1. Report Identification
+
+Item	Description
+Title	Weibull Reliability Analysis Study
+System / Asset	(Asset/Tag Number)
+Prepared By	(Name / Role)
+Reviewed By	(Name / Role)
+Date	(DD/MM/YYYY)
+Revision	(Rev 0 / Rev 1)
+
+
+⸻
+
+2. Executive Summary
+
+Provide a high-level summary:
+	•	Objective of Weibull analysis
+	•	Failure history summary
+	•	Calculated Weibull parameters
+	•	Failure behavior classification (Infant Mortality / Random / Wear-Out)
+	•	Estimated RUL (Remaining Useful Life)
+	•	Key recommendations
+
+⸻
+
+3. Objective of Study
+
+State the purpose clearly:
+	•	Determine reliability pattern
+	•	Estimate probability of future failure
+	•	Evaluate system health
+	•	Predict remaining life
+	•	Support spare planning / maintenance strategy
+
+⸻
+
+4. Data Used in Weibull Analysis
+
+Provide details:
+
+4.1 Failure Data
+	•	List failure timestamps, cycle count, or operating hours
+	•	Total failures
+	•	Operating periods
+	•	Censored data (if applicable)
+
+4.2 Data Quality Notes
+	•	Outliers
+	•	Exclusions
+	•	Assumptions
+
+⸻
+
+5. Methodology
+
+Explain only Weibull methodology:
+	•	2-Parameter or 3-Parameter Weibull
+	•	Maximum Likelihood Estimation (MLE) or Rank Regression
+	•	Right/Left censored data
+	•	Confidence intervals (90% or 95%)
+	•	Goodness-of-fit assessment
+
+⸻
+
+6. Weibull Distribution Results
+
+6.1 Weibull Parameters
+
+Parameter	Symbol	Value	Interpretation
+Shape Factor	β	—	Identifies failure behavior
+Scale Parameter	η	—	Characteristic life
+Location Parameter (if 3-param)	γ	—	Failure-free period
+
+
+⸻
+
+6.2 Interpretation of β (Shape Factor)
+
+Provide classification based on β:
+	•	β < 1: Infant Mortality
+	•	β = 1: Random Failures (exponential)
+	•	β > 1: Wear-Out
+
+⸻
+
+6.3 Reliability & Hazard Results
+
+Metric	Value
+Reliability R(t) at critical time	—
+Probability of Failure F(t)	—
+Hazard Rate h(t)	—
+B10 / B50 life	—
+
+B10 = time at which 10% of units have failed.
+
+⸻
+
+6.4 Remaining Useful Life (RUL)
+
+State RUL in hours / cycles:
+	•	Estimated RUL: — hours
+	•	Confidence range: — to — hours
+
+⸻
+
+7. Weibull Charts (Placeholders)
+
+Insert the following placeholders for actual plots from software (Reliasoft, Minitab, Python, etc.):
+
+[CHART: Weibull Probability Plot]
+[CHART: Reliability Curve R(t)]
+[CHART: Cumulative Distribution F(t)]
+[CHART: Hazard Rate Curve h(t)]
+[CHART: Probability Density Function (PDF)]
+
+
+⸻
+
+8. Sensitivity & Confidence Analysis
+	•	Confidence bounds on β and η
+	•	Impact of censored data
+	•	Sensitivity to early/late failures
+
+⸻
+
+9. Key Findings
+
+Summarize:
+	•	Current reliability state
+	•	Whether asset is in early-life, useful-life, or wear-out
+	•	Risk of failure in near term
+	•	Failure pattern insights
+
+⸻
+
+10. Recommendations
+
+Provide actions based on Weibull insight:
+	•	Inspection frequency adjustment
+	•	Condition monitoring necessity
+	•	Spares planning
+	•	Life extension decisions
+	•	Replacement scheduling
+
+⸻
+
+11. Conclusion
+
+A formal summary including:
+	•	Reliability health
+	•	Expected failure behavior
+	•	Critical actions
+	•	Next steps
+
+⸻
+
+12. Appendices
+
+Include:
+	•	Raw failure data
+	•	Calculation notes
+	•	Exported graphs
+	•	Statistical tables
+
+⸻
+
+✅ 2. UNIVERSAL PROMPT FOR GENERATING A WEIBULL ANALYSIS REPORT
+
+Use this prompt for any model (including Reliabot GPT):
+
+⸻
+
+📌 MASTER PROMPT — Weibull Reliability Analysis Report Generator
+
+You are a senior reliability engineer. Generate a complete Weibull Analysis Study Report using ONLY Weibull methodology. No RCM, no FMEA, no RCA unless explicitly requested.
+Use professional engineering formatting, tables, and structured headings.
+
+⸻
+
+USER INPUT BLOCK
+
+ASSET / SYSTEM: [Insert Asset Name]
+FAILURE DATA: [Insert failure timestamps or cycles]
+CENSORING INFO: [If any]
+REQUESTED OUTPUT: [Full report / summary / RUL only etc.]
+NOTES: [Any assumptions or conditions]
+
+
+⸻
+
+REQUIRED OUTPUT SECTIONS
+	•	Report Identification
+	•	Executive Summary
+	•	Objective of Study
+	•	Data Used
+	•	Methodology
+	•	Weibull Parameter Results
+	•	Interpretation of β and η
+	•	Reliability & Hazard Metrics
+	•	Remaining Useful Life (RUL)
+	•	Confidence & Sensitivity Analysis
+	•	Findings
+	•	Recommendations
+	•	Appendices
+
+⸻
+
+CHART PLACEHOLDERS
+
+Insert the following placeholders:
+
+[CHART: Weibull Probability Plot]
+[CHART: Reliability R(t) Curve]
+[CHART: Failure Probability F(t) Curve]
+[CHART: Hazard Rate Curve h(t)]
+
+
+⸻
+
+MODEL RULES
+	•	Apply ONLY Weibull-related content.
+	•	If data is missing, insert placeholders “Data Not Provided.”
+	•	Perform real calculations if data is numeric.
+	•	Use a clean, professional engineering tone.
+	•	Do not include irrelevant reliability tools.
+
+⸻
+
+🎯 Your Weibull-only template is ready.
+
+If you want:
+	•	a fillable Word/PDF version
+	•	a Weibull + RUL Calculator in Excel or Python,
+	•	or a version customized for Reliabot,
+just tell me and I’ll prepare it.

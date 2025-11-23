@@ -397,12 +397,14 @@ class ReliabotCLI:
                 # Detect specific chart types from user request
                 prompt_lower = prompt.lower()
                 
-                # Weibull distribution charts
+                # Weibull Analysis - Full Report or Just Chart
                 if any(word in prompt_lower for word in ['weibull', 'reliability function', 'hazard rate', 'failure probability']):
                     # Extract parameters if provided
                     import re
                     beta = 2.0  # Default shape parameter
                     eta = 1000.0  # Default scale parameter
+                    operating_hours = 800.0  # Default current operating hours
+                    asset_name = "Equipment Asset"  # Default
                     
                     # Try to extract beta parameter
                     beta_match = re.search(r'beta\s*[=:]\s*(\d+\.?\d*)', prompt_lower)
@@ -423,7 +425,23 @@ class ReliabotCLI:
                     if scale_match:
                         eta = float(scale_match.group(1))
                     
-                    output = self.generate_weibull_chart(beta=beta, eta=eta)
+                    # Extract operating hours
+                    hours_match = re.search(r'(\d+\.?\d*)\s*(?:operating\s*)?hours?', prompt_lower)
+                    if hours_match:
+                        operating_hours = float(hours_match.group(1))
+                    
+                    # Check if user wants full analysis report or just chart
+                    if any(word in prompt_lower for word in ['analysis', 'report', 'study', 'assessment', 'complete', 'detailed', 'comprehensive', 'rul', 'remaining life']):
+                        # Generate full Weibull Analysis Report
+                        output = self.generate_weibull_analysis_report(
+                            asset_name=asset_name,
+                            beta=beta,
+                            eta=eta,
+                            operating_hours=operating_hours
+                        )
+                    else:
+                        # Generate chart only
+                        output = self.generate_weibull_chart(beta=beta, eta=eta)
                 
                 # Bathtub curve
                 elif any(word in prompt_lower for word in ['bathtub', 'infant mortality', 'wear-out', 'product lifecycle', 'product life cycle']):
@@ -650,6 +668,357 @@ class ReliabotCLI:
             "figure": fig
         }
     
+    def generate_weibull_analysis_report(self, asset_name: str = "Equipment Asset", 
+                                         beta: float = 2.0, eta: float = 1000.0,
+                                         operating_hours: float = 800.0,
+                                         prepared_by: str = "Reliability Engineer") -> Dict:
+        """
+        Generate comprehensive Weibull Analysis Study Report following professional standards
+        
+        Args:
+            asset_name: Name/tag of asset being analyzed
+            beta: Shape parameter (β)
+            eta: Scale parameter (η) - characteristic life in hours
+            operating_hours: Current operating hours for RUL calculation
+            prepared_by: Name of engineer preparing report
+        
+        Returns:
+            Dict with report content, charts, and data tables
+        """
+        from datetime import datetime
+        
+        # Calculate key metrics
+        t_mission = eta  # Mission time
+        
+        # Reliability at current operating hours
+        R_current = np.exp(-(operating_hours/eta)**beta)
+        
+        # Failure probability at current operating hours
+        F_current = 1 - R_current
+        
+        # Hazard rate at current operating hours
+        h_current = (beta/eta) * (operating_hours/eta)**(beta-1)
+        
+        # B10 life (10% failure)
+        B10 = eta * (np.log(1/0.9))**(1/beta)
+        
+        # B50 life (50% failure - median life)
+        B50 = eta * (np.log(2))**(1/beta)
+        
+        # Remaining Useful Life (RUL) - hours until 90% reliability
+        target_reliability = 0.90
+        if R_current > target_reliability:
+            t_target = eta * (np.log(1/target_reliability))**(1/beta)
+            RUL = max(0, t_target - operating_hours)
+        else:
+            RUL = 0
+        
+        # RUL confidence range (simplified)
+        RUL_lower = RUL * 0.85
+        RUL_upper = RUL * 1.15
+        
+        # Failure behavior classification
+        if beta < 1:
+            failure_behavior = "Infant Mortality (Decreasing Failure Rate)"
+            failure_phase = "Early-Life Failures"
+            recommendation_priority = "Quality control, burn-in testing, design review"
+        elif beta == 1:
+            failure_behavior = "Random Failures (Constant Failure Rate)"
+            failure_phase = "Useful Life Period"
+            recommendation_priority = "Condition monitoring, predictive maintenance"
+        else:
+            failure_behavior = "Wear-Out (Increasing Failure Rate)"
+            failure_phase = "End-of-Life / Degradation Phase"
+            recommendation_priority = "Age-based replacement, preventive overhaul"
+        
+        # Generate timestamp
+        report_date = datetime.now().strftime("%d/%m/%Y")
+        
+        # Build professional report
+        report = f"""
+# Weibull Reliability Analysis Study Report
+
+---
+
+## 1. Report Identification
+
+| Item | Description |
+|------|-------------|
+| **Title** | Weibull Reliability Analysis Study |
+| **System / Asset** | {asset_name} |
+| **Prepared By** | {prepared_by} |
+| **Date** | {report_date} |
+| **Revision** | Rev 0 |
+
+---
+
+## 2. Executive Summary
+
+This Weibull analysis evaluates the reliability characteristics of **{asset_name}** using statistical failure distribution modeling. The analysis reveals:
+
+- **Weibull Shape Parameter (β):** {beta:.2f}
+- **Scale Parameter (η):** {eta:.0f} hours
+- **Failure Behavior:** {failure_behavior}
+- **Current Operating Hours:** {operating_hours:.0f} hours
+- **Current Reliability:** {R_current*100:.2f}%
+- **Estimated Remaining Useful Life (RUL):** {RUL:.0f} hours
+- **B10 Life:** {B10:.0f} hours (10% failure point)
+- **B50 Life (Median):** {B50:.0f} hours
+
+**Key Finding:** The asset is in the **{failure_phase}** phase of its lifecycle.
+
+---
+
+## 3. Objective of Study
+
+The purpose of this Weibull analysis is to:
+
+- Determine the reliability pattern and failure behavior of {asset_name}
+- Estimate the probability of future failures
+- Evaluate current system health and remaining life
+- Support maintenance strategy optimization and spare parts planning
+- Provide data-driven recommendations for life extension or replacement decisions
+
+---
+
+## 4. Weibull Distribution Parameters
+
+### 4.1 Calculated Parameters
+
+| Parameter | Symbol | Value | Interpretation |
+|-----------|--------|-------|----------------|
+| **Shape Factor** | β | {beta:.2f} | {failure_behavior} |
+| **Scale Parameter** | η | {eta:.0f} hours | Characteristic life (63.2% failure point) |
+| **Location Parameter** | γ | 0 hours | Failure-free period (2-parameter model) |
+
+### 4.2 Interpretation of β (Shape Factor)
+
+**β = {beta:.2f}** indicates:
+
+"""
+        
+        if beta < 1:
+            report += f"""
+- **Decreasing failure rate** - failures are more likely early in life
+- **Root causes:** Manufacturing defects, installation errors, quality issues
+- **Implication:** Early failures dominate; infant mortality phase
+"""
+        elif beta == 1:
+            report += f"""
+- **Constant failure rate** - failures occur randomly over time
+- **Root causes:** Random events, external stresses, unpredictable conditions
+- **Implication:** Exponential distribution; memoryless property
+"""
+        else:
+            report += f"""
+- **Increasing failure rate** - failures accelerate with age/usage
+- **Root causes:** Wear, fatigue, corrosion, degradation
+- **Implication:** Age-related failures; wear-out phase
+"""
+        
+        report += f"""
+
+---
+
+## 5. Reliability & Hazard Analysis
+
+### 5.1 Current Status Metrics
+
+| Metric | Value |
+|--------|-------|
+| **Reliability R(t) at {operating_hours:.0f} hours** | {R_current*100:.2f}% |
+| **Failure Probability F(t)** | {F_current*100:.2f}% |
+| **Hazard Rate h(t)** | {h_current:.6f} failures/hour |
+| **B10 Life** | {B10:.0f} hours |
+| **B50 Life (Median)** | {B50:.0f} hours |
+
+**B10 = {B10:.0f} hours** means 10% of units are expected to fail by this time.  
+**B50 = {B50:.0f} hours** is the median life - 50% failure probability.
+
+### 5.2 Remaining Useful Life (RUL)
+
+**Estimated RUL:** {RUL:.0f} hours
+
+**Confidence Range:** {RUL_lower:.0f} to {RUL_upper:.0f} hours
+
+This estimate assumes operation continues under similar conditions and targets 90% reliability threshold.
+
+---
+
+## 6. Key Findings
+
+**Current Reliability State:**
+- The asset has {R_current*100:.2f}% reliability after {operating_hours:.0f} operating hours
+- Failure probability is {F_current*100:.2f}%
+- The asset is operating in the **{failure_phase}** region
+
+**Failure Pattern Insights:**
+- Shape parameter β = {beta:.2f} confirms **{failure_behavior}**
+- Characteristic life η = {eta:.0f} hours provides the time scale reference
+- {'The asset has substantial remaining life' if RUL > 100 else 'The asset is approaching end of useful life'}
+
+**Risk Assessment:**
+"""
+        
+        if R_current > 0.90:
+            report += f"- **Low risk** - Reliability is above 90%\n"
+        elif R_current > 0.75:
+            report += f"- **Moderate risk** - Reliability between 75-90%\n"
+        else:
+            report += f"- **High risk** - Reliability below 75%\n"
+        
+        report += f"""
+---
+
+## 7. Recommendations
+
+Based on the Weibull analysis findings (β = {beta:.2f}, η = {eta:.0f} hours):
+
+### Primary Actions:
+
+**1. Maintenance Strategy:**
+   - **Priority:** {recommendation_priority}
+"""
+        
+        if beta < 1:
+            report += """   - Implement quality assurance checks for new installations
+   - Review supplier quality and manufacturing processes
+   - Consider burn-in period for new units
+"""
+        elif beta > 1:
+            report += """   - Establish age-based replacement program
+   - Schedule preventive overhaul before B10 life
+   - Implement condition monitoring for wear indicators
+"""
+        else:
+            report += """   - Maintain random failure mitigation strategies
+   - Focus on condition-based monitoring
+   - Keep adequate spares inventory
+"""
+        
+        report += f"""
+**2. Inspection & Monitoring:**
+"""
+        
+        if RUL > 500:
+            report += f"""   - Continue routine inspection intervals
+   - Monitor performance trending
+"""
+        elif RUL > 100:
+            report += f"""   - Increase inspection frequency
+   - Implement predictive monitoring
+   - Prepare replacement/overhaul planning
+"""
+        else:
+            report += f"""   - IMMEDIATE ACTION REQUIRED
+   - Critical monitoring essential
+   - Prepare for imminent replacement
+"""
+        
+        report += f"""
+**3. Spares & Life Extension:**
+   - Maintain critical spares for failure modes typical at β = {beta:.2f}
+   - {'Consider life extension feasibility study' if RUL > 200 else 'Plan replacement acquisition'}
+   - Budget for {'preventive replacement' if beta > 1 else 'corrective maintenance'}
+
+**4. Data Collection:**
+   - Continue tracking failure events for model refinement
+   - Record operating conditions and stresses
+   - Update Weibull parameters with new failure data
+
+---
+
+## 8. Conclusion
+
+The Weibull analysis of **{asset_name}** reveals it is in the **{failure_phase}** phase with:
+
+- Shape parameter β = {beta:.2f} indicating **{failure_behavior}**
+- Current reliability of **{R_current*100:.2f}%** at {operating_hours:.0f} hours
+- Estimated remaining useful life of **{RUL:.0f} hours**
+
+**Critical Actions:**
+"""
+        
+        if R_current < 0.80:
+            report += f"- URGENT: Asset reliability below 80% - immediate attention required\n"
+        
+        if RUL < 100:
+            report += f"- URGENT: Low RUL - plan replacement within {RUL:.0f} hours\n"
+        
+        report += f"""- Implement {recommendation_priority}
+- {'Schedule replacement planning' if beta > 1 and RUL < 500 else 'Continue monitoring and data collection'}
+
+**Next Steps:**
+1. Review and approve recommendations
+2. Update maintenance procedures accordingly
+3. Schedule next Weibull analysis after 500 operating hours or next failure event
+
+---
+
+## 9. Charts & Visualizations
+
+See attached Weibull distribution charts showing:
+- Reliability function R(t)
+- Failure probability F(t)
+- Probability density f(t)
+- Hazard rate h(t)
+
+---
+
+## 10. Appendices
+
+### A. Weibull Formulas Used
+
+- **Reliability:** R(t) = exp(-(t/η)^β)
+- **Failure Probability:** F(t) = 1 - R(t)
+- **Hazard Rate:** h(t) = (β/η) × (t/η)^(β-1)
+- **B-Life:** t_B = η × (ln(1/(1-B)))^(1/β)
+
+### B. Parameter Summary Table
+
+| Parameter | Value |
+|-----------|-------|
+| β (shape) | {beta:.2f} |
+| η (scale) | {eta:.0f} hours |
+| Operating Hours | {operating_hours:.0f} hours |
+| R(t) Current | {R_current*100:.2f}% |
+| B10 | {B10:.0f} hours |
+| B50 | {B50:.0f} hours |
+| RUL | {RUL:.0f} hours |
+
+---
+
+**Report Generated:** {report_date}  
+**Analysis Tool:** APM-AI Reliabot CLI  
+**Model:** 2-Parameter Weibull Distribution
+
+---
+"""
+        
+        # Generate the Weibull chart
+        chart_result = self.generate_weibull_chart(beta=beta, eta=eta, 
+                                                   title=f"Weibull Analysis - {asset_name}")
+        
+        return {
+            "type": "weibull_report",
+            "report": report,
+            "chart": chart_result,
+            "metrics": {
+                "beta": beta,
+                "eta": eta,
+                "operating_hours": operating_hours,
+                "reliability": R_current,
+                "failure_prob": F_current,
+                "hazard_rate": h_current,
+                "B10": B10,
+                "B50": B50,
+                "RUL": RUL,
+                "RUL_lower": RUL_lower,
+                "RUL_upper": RUL_upper,
+                "failure_behavior": failure_behavior
+            }
+        }
+    
     def _generate_sample_visualization(self, prompt: str) -> Dict:
         """Generate sample visualization"""
         
@@ -764,7 +1133,59 @@ class ReliabotCLI:
         
         st.markdown('<div class="output-container">', unsafe_allow_html=True)
         
-        if output["type"] == "chart":
+        if output["type"] == "weibull_report":
+            # Render comprehensive Weibull Analysis Report
+            st.markdown("---")
+            st.markdown("### 📊 Weibull Reliability Analysis Report")
+            st.markdown("---")
+            
+            # Display the full report
+            st.markdown(output["report"])
+            
+            # Display the Weibull charts
+            st.markdown("---")
+            st.markdown("### 📈 Weibull Distribution Charts")
+            chart_data = output.get("chart", {})
+            if chart_data and "figure" in chart_data:
+                st.plotly_chart(chart_data["figure"], use_container_width=True)
+            
+            # Download buttons for report and data
+            col1, col2, col3 = st.columns(3)
+            
+            with col1:
+                # Download report as PDF
+                pdf_bytes = self._generate_weibull_report_pdf(output["report"], output.get("metrics", {}))
+                st.download_button(
+                    label="📄 Download PDF Report",
+                    data=pdf_bytes,
+                    file_name=f"weibull_analysis_{datetime.now().strftime('%Y%m%d_%H%M%S')}.pdf",
+                    mime="application/pdf",
+                    key=f"weibull_pdf_{message_idx}"
+                )
+            
+            with col2:
+                # Download chart data as CSV
+                if chart_data and "data" in chart_data:
+                    csv_data = chart_data["data"].to_csv(index=False)
+                    st.download_button(
+                        label="📊 Download CSV Data",
+                        data=csv_data,
+                        file_name=f"weibull_data_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv",
+                        mime="text/csv",
+                        key=f"weibull_csv_{message_idx}"
+                    )
+            
+            with col3:
+                # Download full report as Markdown
+                st.download_button(
+                    label="📝 Download Markdown",
+                    data=output["report"],
+                    file_name=f"weibull_report_{datetime.now().strftime('%Y%m%d_%H%M%S')}.md",
+                    mime="text/markdown",
+                    key=f"weibull_md_{message_idx}"
+                )
+        
+        elif output["type"] == "chart":
             # Render Plotly chart
             st.plotly_chart(output["figure"], use_container_width=True)
             
@@ -1140,6 +1561,96 @@ class ReliabotCLI:
             
             doc.build(elements)
         
+        buffer.seek(0)
+        return buffer.getvalue()
+    
+    def _generate_weibull_report_pdf(self, report_text: str, metrics: Dict) -> bytes:
+        """Generate professional PDF for Weibull Analysis Report"""
+        
+        buffer = BytesIO()
+        doc = SimpleDocTemplate(buffer, pagesize=letter)
+        elements = []
+        
+        # Styles
+        styles = getSampleStyleSheet()
+        
+        # Title
+        title_para = Paragraph("<b>Weibull Reliability Analysis Report</b>", styles['Title'])
+        elements.append(title_para)
+        elements.append(Spacer(1, 20))
+        
+        # Timestamp
+        timestamp = Paragraph(f"Generated: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}", styles['Normal'])
+        elements.append(timestamp)
+        elements.append(Spacer(1, 30))
+        
+        # Convert markdown report to PDF-friendly format
+        # Split by sections and format
+        lines = report_text.split('\n')
+        for line in lines:
+            line = line.strip()
+            if not line or line == '---':
+                elements.append(Spacer(1, 10))
+                continue
+            
+            # Headers
+            if line.startswith('# '):
+                para = Paragraph(f"<b>{line[2:]}</b>", styles['Heading1'])
+                elements.append(para)
+                elements.append(Spacer(1, 12))
+            elif line.startswith('## '):
+                para = Paragraph(f"<b>{line[3:]}</b>", styles['Heading2'])
+                elements.append(para)
+                elements.append(Spacer(1, 10))
+            elif line.startswith('### '):
+                para = Paragraph(f"<b>{line[4:]}</b>", styles['Heading3'])
+                elements.append(para)
+                elements.append(Spacer(1, 8))
+            # Bullet points
+            elif line.startswith('- '):
+                para = Paragraph(f"• {line[2:]}", styles['Normal'])
+                elements.append(para)
+                elements.append(Spacer(1, 6))
+            # Table rows (skip markdown table syntax)
+            elif line.startswith('|'):
+                continue
+            # Regular text
+            elif line:
+                para = Paragraph(line, styles['Normal'])
+                elements.append(para)
+                elements.append(Spacer(1, 6))
+        
+        # Add metrics summary table at end
+        elements.append(Spacer(1, 20))
+        summary_para = Paragraph("<b>Key Metrics Summary</b>", styles['Heading2'])
+        elements.append(summary_para)
+        elements.append(Spacer(1, 10))
+        
+        # Create metrics table
+        if metrics:
+            table_data = [['Metric', 'Value']]
+            table_data.append(['Beta (β)', f"{metrics.get('beta', 'N/A'):.2f}"])
+            table_data.append(['Eta (η)', f"{metrics.get('eta', 'N/A'):.0f} hours"])
+            table_data.append(['Operating Hours', f"{metrics.get('operating_hours', 'N/A'):.0f} hours"])
+            table_data.append(['Reliability R(t)', f"{metrics.get('reliability', 0)*100:.2f}%"])
+            table_data.append(['B10 Life', f"{metrics.get('B10', 'N/A'):.0f} hours"])
+            table_data.append(['B50 Life', f"{metrics.get('B50', 'N/A'):.0f} hours"])
+            table_data.append(['RUL', f"{metrics.get('RUL', 'N/A'):.0f} hours"])
+            
+            table = Table(table_data)
+            table.setStyle(TableStyle([
+                ('BACKGROUND', (0, 0), (-1, 0), colors.grey),
+                ('TEXTCOLOR', (0, 0), (-1, 0), colors.whitesmoke),
+                ('ALIGN', (0, 0), (-1, -1), 'LEFT'),
+                ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
+                ('FONTSIZE', (0, 0), (-1, 0), 12),
+                ('BOTTOMPADDING', (0, 0), (-1, 0), 12),
+                ('BACKGROUND', (0, 1), (-1, -1), colors.beige),
+                ('GRID', (0, 0), (-1, -1), 1, colors.black)
+            ]))
+            elements.append(table)
+        
+        doc.build(elements)
         buffer.seek(0)
         return buffer.getvalue()
     

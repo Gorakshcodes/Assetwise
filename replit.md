@@ -4,13 +4,15 @@ APM-AI is an Asset Performance Management platform that leverages artificial int
 
 **Intelligent Reliabot Assistant**: The platform features an AI-powered conversational assistant that can intelligently fill any form on any page when directed by the user. Users can upload documents, ask Reliabot to analyze and extract data, and then conversationally request form filling (e.g., "fill this FMEA form with the document data"). Reliabot proposes the extracted data, asks for permission, and fills the form upon user confirmation.
 
-**Reliability Chart Generation**: Reliabot can generate professional reliability engineering charts including:
+**Reliability Chart Generation & Professional Reports**: Reliabot can generate professional reliability engineering charts and comprehensive analysis reports including:
 - **Weibull Distribution Analysis** (reliability function, failure probability, PDF, hazard rate with configurable shape β and scale η parameters)
+  - **Full Weibull Analysis Reports**: Professional industry-standard study reports following OREDA methodology with executive summary, parameter interpretation, B10/B50 life calculations, Remaining Useful Life (RUL) estimation, risk assessment, maintenance recommendations, and comprehensive appendices
+  - **Report Features**: Automatic failure behavior classification (infant mortality/random/wear-out), confidence range analysis, actionable maintenance strategy recommendations, and professional PDF/Markdown export
 - **Bathtub Curve** (product lifecycle failure rate showing infant mortality, useful life, and wear-out phases)
 - **Reliability Growth Curves** (MTBF improvement over design iterations)
 - **Failure Rate Trends** (equipment performance analysis with interactive Plotly visualizations)
 
-All charts are fully interactive, downloadable as PDF/CSV, and displayed directly in the chat interface with mathematical precision.
+All charts are fully interactive, downloadable as PDF/CSV, and displayed directly in the chat interface with mathematical precision. Weibull analysis reports provide complete professional documentation suitable for engineering review and decision-making.
 
 # User Preferences
 
