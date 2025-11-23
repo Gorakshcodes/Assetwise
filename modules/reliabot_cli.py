@@ -1154,15 +1154,19 @@ See attached Weibull distribution charts showing:
             col1, col2, col3 = st.columns(3)
             
             with col1:
-                # Download report as PDF
-                pdf_bytes = self._generate_weibull_report_pdf(output["report"], output.get("metrics", {}))
-                st.download_button(
-                    label="📄 Download PDF Report",
-                    data=pdf_bytes,
-                    file_name=f"weibull_analysis_{datetime.now().strftime('%Y%m%d_%H%M%S')}.pdf",
-                    mime="application/pdf",
-                    key=f"weibull_pdf_{message_idx}"
-                )
+                # Download report as PDF with error handling
+                try:
+                    pdf_bytes = self._generate_weibull_report_pdf(output["report"], output.get("metrics", {}))
+                    st.download_button(
+                        label="📄 Download PDF Report",
+                        data=pdf_bytes,
+                        file_name=f"weibull_analysis_{datetime.now().strftime('%Y%m%d_%H%M%S')}.pdf",
+                        mime="application/pdf",
+                        key=f"weibull_pdf_{message_idx}"
+                    )
+                except Exception as e:
+                    st.error(f"PDF generation failed: {str(e)}")
+                    st.info("You can still download the report as Markdown (see button on right)")
             
             with col2:
                 # Download chart data as CSV
@@ -1710,17 +1714,22 @@ See attached Weibull distribution charts showing:
             # Headers
             if line.startswith('# '):
                 elements.append(PageBreak())
-                para = Paragraph(line[2:], h1_style)
+                # Convert bold in headers too
+                header_text = re.sub(r'\*\*(.*?)\*\*', r'<b>\1</b>', line[2:])
+                para = Paragraph(header_text, h1_style)
                 elements.append(para)
             elif line.startswith('## '):
-                para = Paragraph(line[3:], h2_style)
+                header_text = re.sub(r'\*\*(.*?)\*\*', r'<b>\1</b>', line[3:])
+                para = Paragraph(header_text, h2_style)
                 elements.append(para)
             elif line.startswith('### '):
-                para = Paragraph(line[4:], h3_style)
+                header_text = re.sub(r'\*\*(.*?)\*\*', r'<b>\1</b>', line[4:])
+                para = Paragraph(header_text, h3_style)
                 elements.append(para)
-            # Bullet points
+            # Bullet points - apply bold conversion
             elif line.startswith('- '):
-                para = Paragraph(f"• {line[2:]}", bullet_style)
+                bullet_text = re.sub(r'\*\*(.*?)\*\*', r'<b>\1</b>', line[2:])
+                para = Paragraph(f"• {bullet_text}", bullet_style)
                 elements.append(para)
             # Bold text
             elif line.startswith('**') and line.endswith('**'):
@@ -1904,8 +1913,9 @@ See attached Weibull distribution charts showing:
             for cell in row:
                 # Use bold for first row (header)
                 style = header_style if i == 0 else normal_style
-                # Convert markdown bold to HTML
-                cell = cell.replace('**', '')
+                # Convert markdown bold (**text**) to HTML <b>text</b>
+                import re
+                cell = re.sub(r'\*\*(.*?)\*\*', r'<b>\1</b>', cell)
                 formatted_row.append(Paragraph(cell, style))
             formatted_data.append(formatted_row)
         
