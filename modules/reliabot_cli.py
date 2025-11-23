@@ -14,7 +14,7 @@ import numpy as np
 from scipy import stats
 from reportlab.lib.pagesizes import letter
 from reportlab.lib import colors
-from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer
+from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer, Image as ReportLabImage
 from reportlab.lib.styles import getSampleStyleSheet
 from modules.ai_assistant import AIAssistant
 
@@ -1015,7 +1015,8 @@ See attached Weibull distribution charts showing:
                 "RUL": RUL,
                 "RUL_lower": RUL_lower,
                 "RUL_upper": RUL_upper,
-                "failure_behavior": failure_behavior
+                "failure_behavior": failure_behavior,
+                "chart_figure": chart_result.get("figure") if chart_result else None  # Include chart figure for PDF embedding
             }
         }
     
@@ -1565,94 +1566,343 @@ See attached Weibull distribution charts showing:
         return buffer.getvalue()
     
     def _generate_weibull_report_pdf(self, report_text: str, metrics: Dict) -> bytes:
-        """Generate professional PDF for Weibull Analysis Report"""
+        """Generate professional PDF for Weibull Analysis Report with embedded charts"""
+        from reportlab.lib.units import inch
+        from reportlab.lib.styles import ParagraphStyle
+        from reportlab.lib.enums import TA_LEFT, TA_CENTER, TA_JUSTIFY
+        from reportlab.platypus import PageBreak, KeepTogether
+        from PIL import Image as PILImage
+        import re
         
         buffer = BytesIO()
-        doc = SimpleDocTemplate(buffer, pagesize=letter)
+        doc = SimpleDocTemplate(
+            buffer, 
+            pagesize=letter,
+            topMargin=0.75*inch,
+            bottomMargin=0.75*inch,
+            leftMargin=0.75*inch,
+            rightMargin=0.75*inch
+        )
         elements = []
         
-        # Styles
+        # Custom Styles
         styles = getSampleStyleSheet()
         
-        # Title
-        title_para = Paragraph("<b>Weibull Reliability Analysis Report</b>", styles['Title'])
+        # Title style
+        title_style = ParagraphStyle(
+            'CustomTitle',
+            parent=styles['Title'],
+            fontSize=18,
+            textColor=colors.HexColor('#1a1a1a'),
+            spaceAfter=20,
+            alignment=TA_CENTER,
+            fontName='Helvetica-Bold'
+        )
+        
+        # Heading styles
+        h1_style = ParagraphStyle(
+            'CustomH1',
+            parent=styles['Heading1'],
+            fontSize=14,
+            textColor=colors.HexColor('#1a1a1a'),
+            spaceAfter=12,
+            spaceBefore=16,
+            fontName='Helvetica-Bold'
+        )
+        
+        h2_style = ParagraphStyle(
+            'CustomH2',
+            parent=styles['Heading2'],
+            fontSize=12,
+            textColor=colors.HexColor('#333333'),
+            spaceAfter=10,
+            spaceBefore=12,
+            fontName='Helvetica-Bold'
+        )
+        
+        h3_style = ParagraphStyle(
+            'CustomH3',
+            parent=styles['Heading3'],
+            fontSize=11,
+            textColor=colors.HexColor('#444444'),
+            spaceAfter=8,
+            spaceBefore=10,
+            fontName='Helvetica-Bold'
+        )
+        
+        # Normal text style
+        normal_style = ParagraphStyle(
+            'CustomNormal',
+            parent=styles['Normal'],
+            fontSize=10,
+            leading=14,
+            textColor=colors.HexColor('#000000'),
+            alignment=TA_JUSTIFY,
+            fontName='Helvetica'
+        )
+        
+        # Bullet style
+        bullet_style = ParagraphStyle(
+            'CustomBullet',
+            parent=normal_style,
+            leftIndent=20,
+            spaceAfter=6
+        )
+        
+        # Title Page
+        elements.append(Spacer(1, 1*inch))
+        title_para = Paragraph("<b>WEIBULL RELIABILITY ANALYSIS REPORT</b>", title_style)
         elements.append(title_para)
-        elements.append(Spacer(1, 20))
+        elements.append(Spacer(1, 0.3*inch))
         
-        # Timestamp
-        timestamp = Paragraph(f"Generated: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}", styles['Normal'])
+        # Subtitle
+        timestamp = Paragraph(
+            f"<i>Generated: {datetime.now().strftime('%B %d, %Y at %H:%M:%S')}</i>", 
+            ParagraphStyle('Subtitle', parent=normal_style, alignment=TA_CENTER, fontSize=9)
+        )
         elements.append(timestamp)
-        elements.append(Spacer(1, 30))
+        elements.append(Spacer(1, 0.5*inch))
         
-        # Convert markdown report to PDF-friendly format
-        # Split by sections and format
+        # Add horizontal line
+        elements.append(Table([['']], colWidths=[6.5*inch], style=TableStyle([
+            ('LINEABOVE', (0, 0), (-1, 0), 2, colors.grey),
+        ])))
+        elements.append(Spacer(1, 0.3*inch))
+        
+        # Parse markdown and extract tables
         lines = report_text.split('\n')
-        for line in lines:
-            line = line.strip()
+        i = 0
+        current_table = []
+        in_table = False
+        
+        while i < len(lines):
+            line = lines[i].strip()
+            
+            # Skip empty lines and separators
             if not line or line == '---':
-                elements.append(Spacer(1, 10))
+                if in_table and current_table:
+                    # Render the accumulated table
+                    elements.append(self._render_markdown_table(current_table))
+                    elements.append(Spacer(1, 12))
+                    current_table = []
+                    in_table = False
+                elif not in_table:
+                    elements.append(Spacer(1, 8))
+                i += 1
                 continue
+            
+            # Detect table rows
+            if line.startswith('|'):
+                in_table = True
+                # Skip separator lines (|---|---|)
+                if not re.match(r'^\|[\s\-:]+\|', line):
+                    current_table.append(line)
+                i += 1
+                continue
+            else:
+                # End of table if we were in one
+                if in_table and current_table:
+                    elements.append(self._render_markdown_table(current_table))
+                    elements.append(Spacer(1, 12))
+                    current_table = []
+                    in_table = False
             
             # Headers
             if line.startswith('# '):
-                para = Paragraph(f"<b>{line[2:]}</b>", styles['Heading1'])
+                elements.append(PageBreak())
+                para = Paragraph(line[2:], h1_style)
                 elements.append(para)
-                elements.append(Spacer(1, 12))
             elif line.startswith('## '):
-                para = Paragraph(f"<b>{line[3:]}</b>", styles['Heading2'])
+                para = Paragraph(line[3:], h2_style)
                 elements.append(para)
-                elements.append(Spacer(1, 10))
             elif line.startswith('### '):
-                para = Paragraph(f"<b>{line[4:]}</b>", styles['Heading3'])
+                para = Paragraph(line[4:], h3_style)
                 elements.append(para)
-                elements.append(Spacer(1, 8))
             # Bullet points
             elif line.startswith('- '):
-                para = Paragraph(f"• {line[2:]}", styles['Normal'])
+                para = Paragraph(f"• {line[2:]}", bullet_style)
+                elements.append(para)
+            # Bold text
+            elif line.startswith('**') and line.endswith('**'):
+                para = Paragraph(f"<b>{line[2:-2]}</b>", normal_style)
                 elements.append(para)
                 elements.append(Spacer(1, 6))
-            # Table rows (skip markdown table syntax)
-            elif line.startswith('|'):
-                continue
             # Regular text
-            elif line:
-                para = Paragraph(line, styles['Normal'])
+            else:
+                # Convert markdown bold (**text**) to HTML
+                line = re.sub(r'\*\*(.*?)\*\*', r'<b>\1</b>', line)
+                para = Paragraph(line, normal_style)
                 elements.append(para)
                 elements.append(Spacer(1, 6))
+            
+            i += 1
+        
+        # Render any remaining table
+        if current_table:
+            elements.append(self._render_markdown_table(current_table))
+            elements.append(Spacer(1, 12))
+        
+        # Add page break before charts section
+        elements.append(PageBreak())
+        elements.append(Paragraph("<b>WEIBULL DISTRIBUTION CHARTS</b>", h1_style))
+        elements.append(Spacer(1, 12))
+        
+        # Embed the Weibull chart if available
+        if 'chart_figure' in metrics:
+            try:
+                # Convert Plotly figure to image
+                img_bytes = metrics['chart_figure'].to_image(format="png", width=700, height=600)
+                img_buffer = BytesIO(img_bytes)
+                
+                # Create image for PDF
+                img = ReportLabImage(img_buffer, width=6*inch, height=5.14*inch)
+                elements.append(img)
+                elements.append(Spacer(1, 12))
+            except Exception as e:
+                elements.append(Paragraph(f"<i>Chart rendering unavailable: {str(e)}</i>", normal_style))
+                elements.append(Spacer(1, 12))
         
         # Add metrics summary table at end
-        elements.append(Spacer(1, 20))
-        summary_para = Paragraph("<b>Key Metrics Summary</b>", styles['Heading2'])
-        elements.append(summary_para)
-        elements.append(Spacer(1, 10))
+        elements.append(PageBreak())
+        elements.append(Paragraph("<b>KEY METRICS SUMMARY</b>", h1_style))
+        elements.append(Spacer(1, 12))
         
-        # Create metrics table
+        # Create metrics table with proper formatting
         if metrics:
-            table_data = [['Metric', 'Value']]
-            table_data.append(['Beta (β)', f"{metrics.get('beta', 'N/A'):.2f}"])
-            table_data.append(['Eta (η)', f"{metrics.get('eta', 'N/A'):.0f} hours"])
-            table_data.append(['Operating Hours', f"{metrics.get('operating_hours', 'N/A'):.0f} hours"])
-            table_data.append(['Reliability R(t)', f"{metrics.get('reliability', 0)*100:.2f}%"])
-            table_data.append(['B10 Life', f"{metrics.get('B10', 'N/A'):.0f} hours"])
-            table_data.append(['B50 Life', f"{metrics.get('B50', 'N/A'):.0f} hours"])
-            table_data.append(['RUL', f"{metrics.get('RUL', 'N/A'):.0f} hours"])
+            table_data = [
+                [Paragraph('<b>Metric</b>', normal_style), Paragraph('<b>Value</b>', normal_style)]
+            ]
             
-            table = Table(table_data)
+            # Add metrics with proper formatting
+            table_data.append([
+                Paragraph('Shape Parameter (β)', normal_style),
+                Paragraph(f"{metrics.get('beta', 'N/A'):.3f}", normal_style)
+            ])
+            table_data.append([
+                Paragraph('Scale Parameter (η)', normal_style),
+                Paragraph(f"{metrics.get('eta', 'N/A'):.1f} hours", normal_style)
+            ])
+            table_data.append([
+                Paragraph('Current Operating Hours', normal_style),
+                Paragraph(f"{metrics.get('operating_hours', 'N/A'):.1f} hours", normal_style)
+            ])
+            table_data.append([
+                Paragraph('Current Reliability R(t)', normal_style),
+                Paragraph(f"{metrics.get('reliability', 0)*100:.2f}%", normal_style)
+            ])
+            table_data.append([
+                Paragraph('B10 Life (10% failure)', normal_style),
+                Paragraph(f"{metrics.get('B10', 'N/A'):.1f} hours", normal_style)
+            ])
+            table_data.append([
+                Paragraph('B50 Life (Median life)', normal_style),
+                Paragraph(f"{metrics.get('B50', 'N/A'):.1f} hours", normal_style)
+            ])
+            table_data.append([
+                Paragraph('Remaining Useful Life (RUL)', normal_style),
+                Paragraph(f"{metrics.get('RUL', 'N/A'):.1f} hours", normal_style)
+            ])
+            
+            # Create table with automatic column widths
+            col_widths = [3.5*inch, 2.5*inch]
+            table = Table(table_data, colWidths=col_widths)
             table.setStyle(TableStyle([
-                ('BACKGROUND', (0, 0), (-1, 0), colors.grey),
+                ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#4a4a4a')),
                 ('TEXTCOLOR', (0, 0), (-1, 0), colors.whitesmoke),
                 ('ALIGN', (0, 0), (-1, -1), 'LEFT'),
+                ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
                 ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
-                ('FONTSIZE', (0, 0), (-1, 0), 12),
-                ('BOTTOMPADDING', (0, 0), (-1, 0), 12),
-                ('BACKGROUND', (0, 1), (-1, -1), colors.beige),
-                ('GRID', (0, 0), (-1, -1), 1, colors.black)
+                ('FONTSIZE', (0, 0), (-1, 0), 11),
+                ('FONTSIZE', (0, 1), (-1, -1), 10),
+                ('TOPPADDING', (0, 0), (-1, -1), 8),
+                ('BOTTOMPADDING', (0, 0), (-1, -1), 8),
+                ('BACKGROUND', (0, 1), (-1, -1), colors.HexColor('#f5f5f5')),
+                ('ROWBACKGROUNDS', (0, 1), (-1, -1), [colors.white, colors.HexColor('#f9f9f9')]),
+                ('GRID', (0, 0), (-1, -1), 0.5, colors.grey),
+                ('BOX', (0, 0), (-1, -1), 1, colors.black)
             ]))
             elements.append(table)
         
+        # Build PDF
         doc.build(elements)
         buffer.seek(0)
         return buffer.getvalue()
+    
+    def _render_markdown_table(self, table_lines: list) -> Table:
+        """Convert markdown table to ReportLab Table with proper formatting"""
+        from reportlab.lib.units import inch
+        from reportlab.lib.styles import ParagraphStyle
+        
+        # Parse table data
+        table_data = []
+        for line in table_lines:
+            # Remove leading/trailing pipes and split
+            cells = [cell.strip() for cell in line.strip('|').split('|')]
+            table_data.append(cells)
+        
+        if not table_data:
+            # Return empty table instead of Spacer to satisfy type checking
+            return Table([['']], colWidths=[1*inch])
+        
+        # Calculate column widths based on content
+        num_cols = len(table_data[0])
+        # Available width (letter size - margins)
+        available_width = 6.5 * inch
+        col_width = available_width / num_cols
+        
+        # Create Paragraph objects for each cell to handle text wrapping
+        styles = getSampleStyleSheet()
+        normal_style = ParagraphStyle(
+            'TableCell',
+            parent=styles['Normal'],
+            fontSize=9,
+            leading=11,
+            fontName='Helvetica'
+        )
+        
+        header_style = ParagraphStyle(
+            'TableHeader',
+            parent=styles['Normal'],
+            fontSize=9,
+            leading=11,
+            fontName='Helvetica-Bold'
+        )
+        
+        formatted_data = []
+        for i, row in enumerate(table_data):
+            formatted_row = []
+            for cell in row:
+                # Use bold for first row (header)
+                style = header_style if i == 0 else normal_style
+                # Convert markdown bold to HTML
+                cell = cell.replace('**', '')
+                formatted_row.append(Paragraph(cell, style))
+            formatted_data.append(formatted_row)
+        
+        # Create table with equal column widths
+        table = Table(formatted_data, colWidths=[col_width] * num_cols)
+        
+        # Apply styling
+        table.setStyle(TableStyle([
+            # Header row
+            ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#4a4a4a')),
+            ('TEXTCOLOR', (0, 0), (-1, 0), colors.whitesmoke),
+            ('ALIGN', (0, 0), (-1, -1), 'LEFT'),
+            ('VALIGN', (0, 0), (-1, -1), 'TOP'),
+            ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
+            ('FONTSIZE', (0, 0), (-1, 0), 9),
+            ('TOPPADDING', (0, 0), (-1, -1), 6),
+            ('BOTTOMPADDING', (0, 0), (-1, -1), 6),
+            ('LEFTPADDING', (0, 0), (-1, -1), 6),
+            ('RIGHTPADDING', (0, 0), (-1, -1), 6),
+            # Data rows
+            ('BACKGROUND', (0, 1), (-1, -1), colors.white),
+            ('ROWBACKGROUNDS', (0, 1), (-1, -1), [colors.white, colors.HexColor('#f9f9f9')]),
+            ('GRID', (0, 0), (-1, -1), 0.5, colors.grey),
+            ('BOX', (0, 0), (-1, -1), 1, colors.black)
+        ]))
+        
+        return table
     
     def _export_chat_history(self):
         """Export entire chat history"""
