@@ -433,14 +433,17 @@ class ReliabotCLI:
                     # Check if user wants full analysis report or just chart
                     if any(word in prompt_lower for word in ['analysis', 'report', 'study', 'assessment', 'complete', 'detailed', 'comprehensive', 'rul', 'remaining life']):
                         # Generate full Weibull Analysis Report
+                        print(f"[DEBUG] Generating FULL Weibull Analysis Report (beta={beta}, eta={eta}, hours={operating_hours})")
                         output = self.generate_weibull_analysis_report(
                             asset_name=asset_name,
                             beta=beta,
                             eta=eta,
                             operating_hours=operating_hours
                         )
+                        print(f"[DEBUG] Weibull report output type: {output.get('type') if output else 'None'}")
                     else:
                         # Generate chart only
+                        print(f"[DEBUG] Generating Weibull CHART ONLY")
                         output = self.generate_weibull_chart(beta=beta, eta=eta)
                 
                 # Bathtub curve
