@@ -17,6 +17,7 @@ from reportlab.lib import colors
 from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer, Image as ReportLabImage
 from reportlab.lib.styles import getSampleStyleSheet
 from modules.ai_assistant import AIAssistant
+from utils.security import sanitize_html
 
 
 class ReliabotCLI:
@@ -259,8 +260,9 @@ class ReliabotCLI:
         with chat_container:
             for idx, message in enumerate(st.session_state.cli_messages):
                 with st.chat_message(message["role"]):
-                    # Render message with smart font
-                    st.markdown(f'<div class="chat-message">{message["content"]}</div>', unsafe_allow_html=True)
+                    # Render message with sanitized content to prevent XSS
+                    safe_content = sanitize_html(message["content"]) if message["content"] else ""
+                    st.markdown(f'<div class="chat-message">{safe_content}</div>', unsafe_allow_html=True)
                     
                     # Add PDF download button for assistant messages
                     if message["role"] == "assistant" and message["content"]:
@@ -433,17 +435,14 @@ class ReliabotCLI:
                     # Check if user wants full analysis report or just chart
                     if any(word in prompt_lower for word in ['analysis', 'report', 'study', 'assessment', 'complete', 'detailed', 'comprehensive', 'rul', 'remaining life']):
                         # Generate full Weibull Analysis Report
-                        print(f"[DEBUG] Generating FULL Weibull Analysis Report (beta={beta}, eta={eta}, hours={operating_hours})")
                         output = self.generate_weibull_analysis_report(
                             asset_name=asset_name,
                             beta=beta,
                             eta=eta,
                             operating_hours=operating_hours
                         )
-                        print(f"[DEBUG] Weibull report output type: {output.get('type') if output else 'None'}")
                     else:
                         # Generate chart only
-                        print(f"[DEBUG] Generating Weibull CHART ONLY")
                         output = self.generate_weibull_chart(beta=beta, eta=eta)
                 
                 # Bathtub curve
@@ -470,10 +469,7 @@ class ReliabotCLI:
                     output = self._generate_sample_table(prompt)
                 
             except Exception as viz_error:
-                import traceback
-                error_details = traceback.format_exc()
-                print(f"ERROR generating visualization: {error_details}")
-                viz_error_msg = f"\n\n⚠️ I encountered an error generating the visualization: {str(viz_error)}\n\nPlease try rephrasing your request or ask for a different type of output."
+                viz_error_msg = "\n\nI encountered an error generating the visualization. Please try rephrasing your request or ask for a different type of output."
                 output = None
             
             # Append error message to human_text if visualization failed
@@ -492,12 +488,8 @@ class ReliabotCLI:
             }
             
         except Exception as e:
-            import traceback
-            error_details = traceback.format_exc()
-            print(f"ERROR in _get_real_ai_response: {error_details}")
-            
             return {
-                "content": f"I apologize, but I encountered an unexpected error. Please try again or rephrase your question.",
+                "content": "I apologize, but I encountered an unexpected error. Please try again or rephrase your question.",
                 "output": None,
                 "error": True
             }

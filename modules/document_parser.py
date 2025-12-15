@@ -1,5 +1,6 @@
 import io
 import os
+import re
 from typing import Optional, Dict
 import pandas as pd
 from PyPDF2 import PdfReader
@@ -7,14 +8,66 @@ from docx import Document
 import openai
 import json
 
+# Security constants for file uploads
+ALLOWED_EXTENSIONS = {'.txt', '.text', '.pdf', '.docx', '.doc', '.xlsx', '.xls', '.csv'}
+MAX_FILE_SIZE = 10 * 1024 * 1024  # 10 MB max file size
+ALLOWED_MIME_TYPES = {
+    'text/plain', 'application/pdf',
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    'application/msword',
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    'application/vnd.ms-excel',
+    'text/csv'
+}
+
 
 class DocumentParser:
-    """Parse text content from various document formats"""
+    """Parse text content from various document formats with security validation"""
+    
+    @staticmethod
+    def _validate_file(uploaded_file) -> Optional[str]:
+        """
+        Validate uploaded file for security
+        Returns error message if invalid, None if valid
+        """
+        # Check file name for path traversal attacks
+        file_name = uploaded_file.name
+        if '..' in file_name or '/' in file_name or '\\' in file_name:
+            return "Invalid file name detected"
+        
+        # Sanitize filename - remove special characters
+        safe_name = re.sub(r'[^\w\-_\.]', '', file_name)
+        if not safe_name:
+            return "Invalid file name"
+        
+        # Check file extension
+        file_extension = os.path.splitext(file_name)[1].lower()
+        if file_extension not in ALLOWED_EXTENSIONS:
+            return f"File type not allowed: {file_extension}. Allowed types: {', '.join(ALLOWED_EXTENSIONS)}"
+        
+        # Check file size
+        uploaded_file.seek(0, 2)  # Seek to end
+        file_size = uploaded_file.tell()
+        uploaded_file.seek(0)  # Reset to beginning
+        
+        if file_size > MAX_FILE_SIZE:
+            return f"File too large. Maximum size: {MAX_FILE_SIZE // (1024*1024)}MB"
+        
+        if file_size == 0:
+            return "File is empty"
+        
+        # Check MIME type if available
+        if hasattr(uploaded_file, 'type') and uploaded_file.type:
+            if uploaded_file.type not in ALLOWED_MIME_TYPES:
+                # Allow if extension is valid (some browsers report wrong MIME)
+                pass
+        
+        return None  # Valid
     
     @staticmethod
     def parse_file(uploaded_file) -> Optional[Dict[str, str]]:
         """
-        Parse uploaded file and extract text content
+        Parse uploaded file and extract text content with security validation
         
         Args:
             uploaded_file: Streamlit uploaded file object
@@ -23,6 +76,15 @@ class DocumentParser:
             Dict with 'content' and 'file_type' or None if parsing fails
         """
         try:
+            # Security validation first
+            validation_error = DocumentParser._validate_file(uploaded_file)
+            if validation_error:
+                return {
+                    'content': '',
+                    'file_type': 'rejected',
+                    'error': validation_error
+                }
+            
             file_name = uploaded_file.name
             file_extension = os.path.splitext(file_name)[1].lower()
             

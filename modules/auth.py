@@ -2,14 +2,25 @@ import streamlit as st
 import bcrypt
 import secrets
 import string
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Dict, Optional, Tuple
 from database.models import User, get_session
 from sqlalchemy.exc import IntegrityError
 import logging
+import time
+from collections import defaultdict
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
+
+# Rate limiting storage (in production, use Redis)
+_login_attempts = defaultdict(list)  # email -> list of attempt timestamps
+_lockout_until = {}  # email -> lockout expiry timestamp
+
+# Security constants
+MAX_LOGIN_ATTEMPTS = 5  # Max failed attempts before lockout
+LOCKOUT_DURATION = 300  # 5 minutes lockout in seconds
+ATTEMPT_WINDOW = 900  # 15 minute window for counting attempts
 
 class AuthenticationManager:
     """Manage user authentication and registration"""
@@ -109,18 +120,80 @@ class AuthenticationManager:
             session.close()
     
     
+    def _check_rate_limit(self, email: str) -> Tuple[bool, str]:
+        """
+        Check if login attempt is rate limited
+        Returns: (is_allowed, message)
+        """
+        email_key = email.lower().strip()
+        current_time = time.time()
+        
+        # Check if account is locked out
+        if email_key in _lockout_until:
+            if current_time < _lockout_until[email_key]:
+                remaining = int(_lockout_until[email_key] - current_time)
+                return False, f"Too many failed attempts. Account locked for {remaining} seconds."
+            else:
+                # Lockout expired, clear it
+                del _lockout_until[email_key]
+                _login_attempts[email_key] = []
+        
+        # Clean old attempts outside the window
+        _login_attempts[email_key] = [
+            t for t in _login_attempts[email_key] 
+            if current_time - t < ATTEMPT_WINDOW
+        ]
+        
+        return True, ""
+    
+    def _record_failed_attempt(self, email: str) -> str:
+        """Record a failed login attempt and return warning message if applicable"""
+        email_key = email.lower().strip()
+        current_time = time.time()
+        
+        _login_attempts[email_key].append(current_time)
+        
+        attempts_count = len(_login_attempts[email_key])
+        remaining_attempts = MAX_LOGIN_ATTEMPTS - attempts_count
+        
+        if attempts_count >= MAX_LOGIN_ATTEMPTS:
+            # Lock the account
+            _lockout_until[email_key] = current_time + LOCKOUT_DURATION
+            logger.warning(f"Account locked due to too many failed attempts: {email_key}")
+            return f"Too many failed attempts. Account locked for {LOCKOUT_DURATION // 60} minutes."
+        elif remaining_attempts <= 2:
+            return f"Invalid credentials. {remaining_attempts} attempts remaining before lockout."
+        
+        return "Invalid email or password"
+    
+    def _clear_failed_attempts(self, email: str):
+        """Clear failed attempts on successful login"""
+        email_key = email.lower().strip()
+        if email_key in _login_attempts:
+            _login_attempts[email_key] = []
+        if email_key in _lockout_until:
+            del _lockout_until[email_key]
+    
     def login_user(self, email: str, password: str) -> Tuple[bool, str, Optional[Dict]]:
         """
-        Authenticate user login
+        Authenticate user login with rate limiting protection
         Returns: (success, message, user_data)
         """
+        # Check rate limiting first
+        is_allowed, lockout_msg = self._check_rate_limit(email)
+        if not is_allowed:
+            logger.warning(f"Rate limited login attempt for: {email}")
+            return False, lockout_msg, None
+        
         session = get_session()
         
         try:
             user = session.query(User).filter_by(email=email.lower().strip()).first()
             
             if not user:
-                return False, "Invalid email or password", None
+                # Record failed attempt but use generic message
+                fail_msg = self._record_failed_attempt(email)
+                return False, fail_msg, None
             
             if not user.is_active:
                 return False, "Your account has been deactivated. Please contact support.", None
@@ -130,7 +203,12 @@ class AuthenticationManager:
             
             # Verify password
             if not self.verify_password(password, user.password_hash):
-                return False, "Invalid email or password", None
+                # Record failed attempt
+                fail_msg = self._record_failed_attempt(email)
+                return False, fail_msg, None
+            
+            # Successful login - clear failed attempts
+            self._clear_failed_attempts(email)
             
             # Update last login
             user.last_login_at = datetime.utcnow()
@@ -153,8 +231,8 @@ class AuthenticationManager:
             
         except Exception as e:
             session.rollback()
-            logger.error(f"Login error: {str(e)}")
-            return False, f"Login failed: {str(e)}", None
+            logger.error(f"Login error occurred")  # Don't log sensitive details
+            return False, "Login failed. Please try again.", None
         finally:
             session.close()
     
@@ -162,8 +240,7 @@ class AuthenticationManager:
         """Send login credentials via email"""
         try:
             if not self.email_sender:
-                logger.warning("Email sender not configured")
-                logger.info(f"LOGIN CREDENTIALS for {email}: {password}")
+                logger.warning("Email sender not configured - credentials will be shown in UI")
                 return False
             
             subject = "Your APM-AI Login Credentials"
@@ -371,7 +448,7 @@ class AuthenticationManager:
         """Send password reset email"""
         try:
             if not self.email_sender or (hasattr(self.email_sender, 'provider') and self.email_sender.provider == 'none'):
-                logger.info(f"PASSWORD RESET TOKEN for {email}: {reset_token}")
+                logger.warning("Email sender not configured - password reset token returned to caller")
                 return False
             
             # In production, this would be the actual deployed URL

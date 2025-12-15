@@ -18,6 +18,7 @@ from modules.admin_panel import render_admin_panel
 from utils.database import DatabaseManager
 from utils.email_sender import get_email_sender
 from database.init_db import initialize_database
+from utils.security import initialize_session_security, check_session_timeout, update_session_activity
 
 # Initialize database on startup
 @st.cache_resource
@@ -110,6 +111,22 @@ def main():
         # Show landing page with login/registration
         render_landing_page()
         return
+    
+    # Initialize session security only for authenticated users
+    initialize_session_security(st.session_state)
+    
+    # Check session timeout (30 minutes of inactivity)
+    is_timed_out, remaining = check_session_timeout(st.session_state)
+    if is_timed_out:
+        # Clear ALL session keys for complete logout
+        keys_to_clear = list(st.session_state.keys())
+        for key in keys_to_clear:
+            del st.session_state[key]
+        st.warning("Your session has expired due to inactivity. Please log in again.")
+        st.rerun()
+    
+    # Update activity timestamp on each interaction
+    update_session_activity(st.session_state)
     
     # User is authenticated - show main application
     current_user = get_current_user()
