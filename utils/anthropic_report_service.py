@@ -6,6 +6,7 @@ OpenAI handles thinking/assistant tasks, Claude handles report generation.
 
 import os
 import json
+from datetime import datetime
 from typing import Dict, List, Optional, Any
 from anthropic import Anthropic
 
@@ -56,35 +57,123 @@ class AnthropicReportService:
 
     def generate_fmea_report_content(self, equipment_name: str, equipment_type: str,
                                       failure_modes: List[Dict], operating_context: str = "") -> Optional[str]:
-        """Generate professional FMEA report narrative using Claude"""
+        """Generate professional FMEA report as structured JSON following IEC 60812 / SAE J1739 format"""
         system_prompt = """You are a senior reliability engineer specializing in Failure Mode and Effects Analysis (FMEA) 
-following industry standards (SAE J1739, IEC 60812, AIAG FMEA Handbook). Generate professional, detailed FMEA report 
-content suitable for engineering review and regulatory compliance. Use precise technical language appropriate for 
-reliability engineering documentation. Format output in clean Markdown."""
+following IEC 60812 / SAE J1739 standards with OREDA failure mode data. You MUST return ONLY a valid JSON object with no extra text, no markdown fences, no explanation. Return pure JSON only.
 
-        fm_summary = json.dumps(failure_modes[:20], indent=2, default=str) if failure_modes else "No failure modes provided"
+The JSON must follow this exact structure:
+{
+  "header": {
+    "title": "FAILURE MODE AND EFFECTS ANALYSIS (FMEA)",
+    "equipment_name": "Full equipment description",
+    "doc_no": "FMEA-XX-001",
+    "revision": "Rev 0",
+    "date": "DD Month YYYY",
+    "prepared_by": "Reliability Engineering (ReliaBot)",
+    "equipment_type_detail": "Equipment classification per API/ISO standard",
+    "standard": "IEC 60812 / SAE J1739"
+  },
+  "fmea_items": [
+    {
+      "number": 1,
+      "system_subsystem": "System / Subsystem name",
+      "component": "Component name",
+      "function": "Detailed function description with design parameters",
+      "functional_failure": "How the function fails",
+      "failure_mode": "Specific failure mechanism",
+      "failure_effect": "Local: ... System: ... Plant: ...",
+      "severity": 8,
+      "occurrence": 4,
+      "detection": 5,
+      "rpn": 160,
+      "recommended_action": "Specific maintenance/monitoring recommendation"
+    }
+  ],
+  "notes": [
+    "Note 1 about FMEA applicability",
+    "Note 2 about rating basis"
+  ]
+}
 
-        user_prompt = f"""Generate a comprehensive FMEA report narrative for:
+CRITICAL RULES:
+- Generate 10-14 realistic failure mode items covering ALL major equipment subsystems
+- Each failure_effect MUST follow format: "Local: [effect]. System: [effect]. Plant: [effect]."
+- Severity (S), Occurrence (O), Detection (D) ratings 1-10 per IEC 60812
+- RPN = S × O × D (calculate correctly)
+- Include specific quantitative values in functions (pressures, flows, temperatures)
+- Recommended actions must specify task type (on-condition, scheduled discard, failure-finding, etc.)
+- Notes should reference applicable standards (IEC 60812, SAE J1739, ISO 14224, RCM2)
+- Return ONLY the JSON object, nothing else"""
+
+        user_prompt = f"""Generate a complete FMEA analysis in JSON format for:
 
 Equipment: {equipment_name}
 Type: {equipment_type}
-Operating Context: {operating_context or 'Standard industrial application'}
+Operating Context: {operating_context or 'Standard industrial application - Oil & Gas / Petrochemical service'}
 
-Failure Modes Data:
-{fm_summary}
+Generate comprehensive failure modes covering ALL major subsystems of this equipment type. Include subsystems like casing/housing, rotating elements, bearings, seals, lubrication, coupling/driver interface, instrumentation/protection, baseplate/foundation as applicable.
 
-Include these sections:
-1. Executive Summary - key findings and risk priorities
-2. Scope and Methodology - standards applied, analysis approach
-3. Equipment Description and Operating Context
-4. Failure Mode Analysis Summary - top risk items, RPN distribution analysis
-5. Risk Mitigation Recommendations - prioritized by RPN
-6. Maintenance Strategy Recommendations
-7. Conclusions and Next Steps
+Each item must have realistic S/O/D ratings with properly calculated RPN values. Failure effects must detail Local, System, and Plant level consequences. Recommended actions must specify concrete maintenance strategies.
 
-Make the report thorough, data-driven, and actionable. Include specific recommendations tied to each high-priority failure mode."""
+Return ONLY valid JSON."""
 
-        return self._call_claude(system_prompt, user_prompt, max_tokens=6000)
+        result = self._call_claude(system_prompt, user_prompt, max_tokens=8000)
+        if result:
+            try:
+                clean = result.strip()
+                if clean.startswith("```"):
+                    clean = clean.split("\n", 1)[1] if "\n" in clean else clean
+                    clean = clean.rsplit("```", 1)[0].strip()
+                parsed = json.loads(clean)
+                if "fmea_items" in parsed and len(parsed["fmea_items"]) > 0:
+                    required_fields = ["component", "failure_mode", "severity", "occurrence", "detection"]
+                    valid_items = []
+                    for item in parsed["fmea_items"]:
+                        if all(item.get(f) for f in required_fields):
+                            s = max(1, min(10, int(item.get("severity", 5))))
+                            o = max(1, min(10, int(item.get("occurrence", 5))))
+                            d = max(1, min(10, int(item.get("detection", 5))))
+                            item["severity"] = s
+                            item["occurrence"] = o
+                            item["detection"] = d
+                            item["rpn"] = s * o * d
+                            if not item.get("system_subsystem"):
+                                item["system_subsystem"] = "General"
+                            if not item.get("function"):
+                                item["function"] = "Primary function"
+                            if not item.get("functional_failure"):
+                                item["functional_failure"] = "Loss of function"
+                            if not item.get("failure_effect"):
+                                item["failure_effect"] = "Local: Component degradation. System: Performance loss. Plant: Operational impact."
+                            if not item.get("recommended_action"):
+                                item["recommended_action"] = "Condition monitoring and periodic inspection recommended."
+                            valid_items.append(item)
+                    if valid_items:
+                        parsed["fmea_items"] = valid_items
+                        for i, item in enumerate(valid_items, 1):
+                            item["number"] = i
+                        if "header" not in parsed:
+                            parsed["header"] = {
+                                "title": "FAILURE MODE AND EFFECTS ANALYSIS (FMEA)",
+                                "equipment_name": equipment_name,
+                                "doc_no": "FMEA-001",
+                                "revision": "Rev 0",
+                                "date": datetime.now().strftime("%d %B %Y"),
+                                "prepared_by": "Reliability Engineering (ReliaBot)",
+                                "equipment_type_detail": equipment_type,
+                                "standard": "IEC 60812 / SAE J1739"
+                            }
+                        if "notes" not in parsed:
+                            parsed["notes"] = [
+                                "This FMEA applies to the specified equipment type. Adapt failure modes to specific model and operating context.",
+                                "S/O/D ratings based on typical industry experience per IEC 60812. Review for site-specific conditions.",
+                                "RPN values used for prioritisation. All failure modes with S >= 8 should be addressed regardless of RPN."
+                            ]
+                        return parsed
+            except (json.JSONDecodeError, Exception) as e:
+                print(f"Warning: Failed to parse FMEA JSON, returning raw: {e}")
+                return result
+        return None
 
     def generate_rcm_report_content(self, equipment_name: str, rcm_items: List[Dict],
                                      operating_context: str = "") -> Optional[str]:
