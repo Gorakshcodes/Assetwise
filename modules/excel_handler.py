@@ -7,10 +7,12 @@ from typing import Dict, List, Any
 import openpyxl
 from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
 from openpyxl.utils.dataframe import dataframe_to_rows
+from utils.anthropic_report_service import AnthropicReportService
 
 class ExcelHandler:
     def __init__(self, db_manager):
         self.db_manager = db_manager
+        self.report_service = AnthropicReportService()
     
     def render_upload_interface(self):
         """Render Excel file upload interface"""
@@ -553,6 +555,13 @@ class ExcelHandler:
                 
             else:  # Dashboard Summary
                 self._create_dashboard_export(wb, start_date, end_date)
+            
+            if self.report_service.enabled and export_type != "Dashboard Summary":
+                try:
+                    if 'data' in locals() and data:
+                        self._add_ai_summary_sheet(wb, export_type, data)
+                except Exception:
+                    pass
             
             # Save to bytes
             excel_buffer = io.BytesIO()
@@ -1207,3 +1216,104 @@ class ExcelHandler:
             ws.cell(row=row, column=5, value=item.get('analyst'))
             ws.cell(row=row, column=6, value=item.get('status'))
             ws.cell(row=row, column=7, value=item.get('cost_of_failure'))
+    
+    def _add_ai_summary_sheet(self, wb, export_type: str, data: list):
+        """Add AI-generated summary sheet to Excel workbook using Claude"""
+        if not data or not self.report_service.enabled:
+            return
+        
+        summary = self.report_service.generate_excel_summary(
+            data_type=export_type,
+            data_records=data,
+            analysis_context=f"Export of {export_type} data with {len(data)} records"
+        )
+        
+        if not summary:
+            return
+        
+        ws = wb.create_sheet("AI Summary", 0)
+        
+        title_font = Font(bold=True, size=14, color="1F4788")
+        header_font = Font(bold=True, size=11, color="FFFFFF")
+        header_fill = PatternFill(start_color="2C5AA0", end_color="2C5AA0", fill_type="solid")
+        
+        ws.cell(row=1, column=1, value=f"AI-Enhanced Summary - {export_type}")
+        ws.cell(row=1, column=1).font = title_font
+        ws.merge_cells('A1:D1')
+        
+        ws.cell(row=2, column=1, value=f"Generated: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')} | Powered by Claude")
+        ws.cell(row=2, column=1).font = Font(italic=True, color="7F8C8D")
+        
+        row = 4
+        ws.cell(row=row, column=1, value="Executive Summary")
+        ws.cell(row=row, column=1).font = Font(bold=True, size=12, color="2C5AA0")
+        row += 1
+        exec_summary = summary.get('executive_summary', '')
+        if exec_summary:
+            ws.cell(row=row, column=1, value=exec_summary)
+            ws.merge_cells(f'A{row}:D{row}')
+            ws.cell(row=row, column=1).alignment = Alignment(wrap_text=True)
+            ws.row_dimensions[row].height = 60
+        row += 2
+        
+        metrics = summary.get('key_metrics', [])
+        if metrics:
+            ws.cell(row=row, column=1, value="Key Metrics")
+            ws.cell(row=row, column=1).font = Font(bold=True, size=12, color="2C5AA0")
+            row += 1
+            for col_idx, header in enumerate(["Metric", "Value", "Interpretation"], 1):
+                cell = ws.cell(row=row, column=col_idx, value=header)
+                cell.font = header_font
+                cell.fill = header_fill
+            row += 1
+            for metric in metrics:
+                ws.cell(row=row, column=1, value=metric.get('metric', ''))
+                ws.cell(row=row, column=2, value=metric.get('value', ''))
+                ws.cell(row=row, column=3, value=metric.get('interpretation', ''))
+                row += 1
+            row += 1
+        
+        observations = summary.get('observations', [])
+        if observations:
+            ws.cell(row=row, column=1, value="Key Observations")
+            ws.cell(row=row, column=1).font = Font(bold=True, size=12, color="2C5AA0")
+            row += 1
+            for obs in observations:
+                ws.cell(row=row, column=1, value=f"- {obs}")
+                ws.merge_cells(f'A{row}:D{row}')
+                ws.cell(row=row, column=1).alignment = Alignment(wrap_text=True)
+                row += 1
+            row += 1
+        
+        recommendations = summary.get('recommendations', [])
+        if recommendations:
+            ws.cell(row=row, column=1, value="Recommendations")
+            ws.cell(row=row, column=1).font = Font(bold=True, size=12, color="2C5AA0")
+            row += 1
+            for rec in recommendations:
+                ws.cell(row=row, column=1, value=f"- {rec}")
+                ws.merge_cells(f'A{row}:D{row}')
+                ws.cell(row=row, column=1).alignment = Alignment(wrap_text=True)
+                row += 1
+            row += 1
+        
+        risk_items = summary.get('risk_items', [])
+        if risk_items:
+            ws.cell(row=row, column=1, value="Risk Items")
+            ws.cell(row=row, column=1).font = Font(bold=True, size=12, color="2C5AA0")
+            row += 1
+            for col_idx, header in enumerate(["Risk Item", "Severity", "Recommended Action"], 1):
+                cell = ws.cell(row=row, column=col_idx, value=header)
+                cell.font = header_font
+                cell.fill = PatternFill(start_color="E74C3C", end_color="E74C3C", fill_type="solid")
+            row += 1
+            for risk in risk_items:
+                ws.cell(row=row, column=1, value=risk.get('item', ''))
+                ws.cell(row=row, column=2, value=risk.get('severity', ''))
+                ws.cell(row=row, column=3, value=risk.get('action', ''))
+                row += 1
+        
+        ws.column_dimensions['A'].width = 35
+        ws.column_dimensions['B'].width = 25
+        ws.column_dimensions['C'].width = 40
+        ws.column_dimensions['D'].width = 30

@@ -90,9 +90,12 @@ The application follows a modular design with specialized analysis modules:
 
 # External Dependencies
 
-## AI Services
-- **OpenAI API**: GPT-5 model integration for intelligent analysis, query processing, and recommendation generation
+## AI Services (Dual-AI Architecture)
+- **OpenAI API**: GPT-5 model integration for intelligent assistant thinking, query processing, and conversational interactions (via OpenAI Assistants API)
+- **Anthropic Claude API**: Claude Sonnet model for professional report generation, enhanced analysis narratives, and structured output formatting (FMEA, RCM, Weibull, Bad Actor, RCA reports)
+- **AI Role Separation**: OpenAI handles thinking/chat/assistant tasks; Claude handles report content generation for Excel, PDF, and chat outputs
 - **Natural Language Processing**: Intent analysis and contextual understanding for user queries
+- **Report Service Module**: `utils/anthropic_report_service.py` - Centralized Claude integration for all report generation across the platform
 
 ## Database Systems
 - **PostgreSQL**: Primary database for persistent data storage

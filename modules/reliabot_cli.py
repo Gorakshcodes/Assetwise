@@ -18,6 +18,7 @@ from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, 
 from reportlab.lib.styles import getSampleStyleSheet
 from modules.ai_assistant import AIAssistant
 from utils.security import sanitize_html
+from utils.anthropic_report_service import AnthropicReportService
 
 
 class ReliabotCLI:
@@ -39,6 +40,7 @@ class ReliabotCLI:
     
     def __init__(self):
         self.ai_assistant = AIAssistant()
+        self.report_service = AnthropicReportService()
         self._initialize_session_state()
     
     def _initialize_session_state(self):
@@ -475,6 +477,24 @@ class ReliabotCLI:
             # Append error message to human_text if visualization failed
             if viz_error_msg:
                 human_text += viz_error_msg
+            
+            # Enhance report-type responses with Claude (Anthropic)
+            if self.report_service.enabled and not output:
+                report_keywords = ['report', 'analysis', 'assessment', 'fmea', 'rcm', 'rca',
+                                   'bad actor', 'pm optimization', 'maintenance strategy',
+                                   'criticality', 'recommendation', 'generate report',
+                                   'create report', 'detailed analysis', 'comprehensive']
+                if any(kw in prompt_lower for kw in report_keywords):
+                    try:
+                        enhanced = self.report_service.enhance_chat_report_output(
+                            topic=prompt,
+                            data_context=human_text,
+                            report_type="reliability analysis"
+                        )
+                        if enhanced:
+                            human_text = enhanced
+                    except Exception:
+                        pass
             
             # Handle form payloads if present
             if payload:
@@ -994,25 +1014,44 @@ See attached Weibull distribution charts showing:
         chart_result = self.generate_weibull_chart(beta=beta, eta=eta, 
                                                    title=f"Weibull Analysis - {asset_name}")
         
+        metrics = {
+            "beta": beta,
+            "eta": eta,
+            "operating_hours": operating_hours,
+            "reliability": R_current,
+            "failure_prob": F_current,
+            "hazard_rate": h_current,
+            "B10": B10,
+            "B50": B50,
+            "RUL": RUL,
+            "RUL_lower": RUL_lower,
+            "RUL_upper": RUL_upper,
+            "failure_behavior": failure_behavior,
+            "chart_figure": chart_result.get("figure") if chart_result else None
+        }
+        
+        if self.report_service.enabled:
+            try:
+                claude_narrative = self.report_service.generate_weibull_report_narrative(metrics)
+                if claude_narrative:
+                    report += f"""
+
+---
+
+## 11. Expert Analysis (AI-Enhanced)
+
+{claude_narrative}
+
+---
+"""
+            except Exception:
+                pass
+        
         return {
             "type": "weibull_report",
             "report": report,
             "chart": chart_result,
-            "metrics": {
-                "beta": beta,
-                "eta": eta,
-                "operating_hours": operating_hours,
-                "reliability": R_current,
-                "failure_prob": F_current,
-                "hazard_rate": h_current,
-                "B10": B10,
-                "B50": B50,
-                "RUL": RUL,
-                "RUL_lower": RUL_lower,
-                "RUL_upper": RUL_upper,
-                "failure_behavior": failure_behavior,
-                "chart_figure": chart_result.get("figure") if chart_result else None  # Include chart figure for PDF embedding
-            }
+            "metrics": metrics
         }
     
     def _generate_sample_visualization(self, prompt: str) -> Dict:
