@@ -390,10 +390,7 @@ class ReliabotCLI:
             human_text = parsed_response.get("human_text", response_text)
             payload = parsed_response.get("payload")
             
-            # CRITICAL FIX #3: Detect visualization/table intents from response
-            output = None
-            
-            # CRITICAL FIX #4: Intelligent chart detection and routing
+            # Intelligent chart detection and Claude report routing
             output = None
             viz_error_msg = None
             
@@ -403,98 +400,99 @@ class ReliabotCLI:
                 
                 # Weibull Analysis - Full Report or Just Chart
                 if any(word in prompt_lower for word in ['weibull', 'reliability function', 'hazard rate', 'failure probability']):
-                    # Extract parameters if provided
                     import re
-                    beta = 2.0  # Default shape parameter
-                    eta = 1000.0  # Default scale parameter
-                    operating_hours = 800.0  # Default current operating hours
-                    asset_name = "Equipment Asset"  # Default
+                    beta = 2.0
+                    eta = 1000.0
+                    operating_hours = 800.0
+                    asset_name = "Equipment Asset"
                     
-                    # Try to extract beta parameter
                     beta_match = re.search(r'beta\s*[=:]\s*(\d+\.?\d*)', prompt_lower)
                     if beta_match:
                         beta = float(beta_match.group(1))
-                    
-                    # Try to extract eta parameter  
                     eta_match = re.search(r'eta\s*[=:]\s*(\d+\.?\d*)', prompt_lower)
                     if eta_match:
                         eta = float(eta_match.group(1))
-                    
-                    # Also check for "shape" and "scale" keywords
                     shape_match = re.search(r'shape\s*[=:]\s*(\d+\.?\d*)', prompt_lower)
                     if shape_match:
                         beta = float(shape_match.group(1))
-                    
                     scale_match = re.search(r'scale\s*[=:]\s*(\d+\.?\d*)', prompt_lower)
                     if scale_match:
                         eta = float(scale_match.group(1))
-                    
-                    # Extract operating hours
                     hours_match = re.search(r'(\d+\.?\d*)\s*(?:operating\s*)?hours?', prompt_lower)
                     if hours_match:
                         operating_hours = float(hours_match.group(1))
                     
-                    # Check if user wants full analysis report or just chart
                     if any(word in prompt_lower for word in ['analysis', 'report', 'study', 'assessment', 'complete', 'detailed', 'comprehensive', 'rul', 'remaining life']):
-                        # Generate full Weibull Analysis Report
                         output = self.generate_weibull_analysis_report(
-                            asset_name=asset_name,
-                            beta=beta,
-                            eta=eta,
-                            operating_hours=operating_hours
+                            asset_name=asset_name, beta=beta, eta=eta, operating_hours=operating_hours
                         )
                     else:
-                        # Generate chart only
                         output = self.generate_weibull_chart(beta=beta, eta=eta)
+                
+                # FMEA Analysis - Claude-powered professional report
+                elif any(word in prompt_lower for word in ['fmea', 'failure mode', 'failure modes and effects']):
+                    equipment_name = self._extract_equipment_name(prompt)
+                    output = self._generate_claude_analysis_report("FMEA", equipment_name, prompt, human_text)
+                
+                # RCM Analysis - Claude-powered professional report
+                elif any(word in prompt_lower for word in ['rcm', 'reliability centered', 'reliability-centered']):
+                    equipment_name = self._extract_equipment_name(prompt)
+                    output = self._generate_claude_analysis_report("RCM", equipment_name, prompt, human_text)
+                
+                # RCA Analysis - Claude-powered professional report
+                elif any(word in prompt_lower for word in ['rca', 'root cause', '5-why', '5 why', 'fishbone', 'ishikawa', 'fault tree']):
+                    equipment_name = self._extract_equipment_name(prompt)
+                    methodology = "5-Why"
+                    if 'fishbone' in prompt_lower or 'ishikawa' in prompt_lower:
+                        methodology = "Fishbone/Ishikawa"
+                    elif 'fault tree' in prompt_lower:
+                        methodology = "Fault Tree Analysis"
+                    elif 'barrier' in prompt_lower:
+                        methodology = "Barrier Analysis"
+                    output = self._generate_claude_analysis_report("RCA", equipment_name, prompt, human_text, methodology)
+                
+                # Bad Actor Analysis - Claude-powered professional report
+                elif any(word in prompt_lower for word in ['bad actor', 'bad-actor', 'worst performer', 'chronic failure', 'problem equipment']):
+                    output = self._generate_claude_analysis_report("Bad Actor", "Multiple Equipment", prompt, human_text)
+                
+                # PM Optimization - Claude-powered professional report
+                elif any(word in prompt_lower for word in ['pm optim', 'preventive maintenance optim', 'maintenance interval', 'pm schedule', 'maintenance optimization']):
+                    output = self._generate_claude_analysis_report("PM Optimization", "Equipment Fleet", prompt, human_text)
+                
+                # Criticality Analysis - Claude-powered professional report
+                elif any(word in prompt_lower for word in ['criticality', 'critical equipment', 'equipment ranking', 'risk ranking']):
+                    equipment_name = self._extract_equipment_name(prompt)
+                    output = self._generate_claude_analysis_report("Criticality", equipment_name, prompt, human_text)
                 
                 # Bathtub curve
                 elif any(word in prompt_lower for word in ['bathtub', 'infant mortality', 'wear-out', 'product lifecycle', 'product life cycle']):
                     output = self.generate_bathtub_curve()
                 
                 # Reliability growth curves
-                elif any(word in prompt_lower for word in ['reliability growth', 'mtbf growth', 'improvement', 'design iteration']):
-                    # Extract iterations if provided
+                elif any(word in prompt_lower for word in ['reliability growth', 'mtbf growth', 'design iteration']):
                     import re
-                    iterations = 10  # Default
+                    iterations = 10
                     iter_match = re.search(r'(\d+)\s*iteration', prompt_lower)
                     if iter_match:
                         iterations = int(iter_match.group(1))
-                    
                     output = self.generate_reliability_growth_curve(iterations=iterations)
                 
                 # Generic charts/visualizations
                 elif any(word in prompt_lower for word in ['chart', 'graph', 'plot', 'visualize', 'show data', 'failure rate']):
                     output = self._generate_sample_visualization(prompt)
                 
-                # Tables
-                elif any(word in prompt_lower for word in ['table', 'list', 'summary', 'matrix', 'fmea']):
-                    output = self._generate_sample_table(prompt)
+                # General analysis/report requests - Claude-enhanced
+                elif any(kw in prompt_lower for kw in ['report', 'analysis', 'assessment', 'generate report',
+                                                        'create report', 'detailed analysis', 'comprehensive',
+                                                        'maintenance strategy', 'recommendation']):
+                    output = self._generate_claude_general_report(prompt, human_text)
                 
             except Exception as viz_error:
-                viz_error_msg = "\n\nI encountered an error generating the visualization. Please try rephrasing your request or ask for a different type of output."
+                viz_error_msg = "\n\nI encountered an error generating the report. Please try rephrasing your request."
                 output = None
             
-            # Append error message to human_text if visualization failed
             if viz_error_msg:
                 human_text += viz_error_msg
-            
-            # Enhance report-type responses with Claude (Anthropic)
-            if self.report_service.enabled and not output:
-                report_keywords = ['report', 'analysis', 'assessment', 'fmea', 'rcm', 'rca',
-                                   'bad actor', 'pm optimization', 'maintenance strategy',
-                                   'criticality', 'recommendation', 'generate report',
-                                   'create report', 'detailed analysis', 'comprehensive']
-                if any(kw in prompt_lower for kw in report_keywords):
-                    try:
-                        enhanced = self.report_service.enhance_chat_report_output(
-                            topic=prompt,
-                            data_context=human_text,
-                            report_type="reliability analysis"
-                        )
-                        if enhanced:
-                            human_text = enhanced
-                    except Exception:
-                        pass
             
             # Handle form payloads if present
             if payload:
@@ -1168,46 +1166,78 @@ See attached Weibull distribution charts showing:
         
         st.markdown('<div class="output-container">', unsafe_allow_html=True)
         
-        if output["type"] == "weibull_report":
-            # Render comprehensive Weibull Analysis Report
+        if output["type"] == "claude_report":
             st.markdown("---")
-            st.markdown("### 📊 Weibull Reliability Analysis Report")
+            report_type = output.get("report_type", "Analysis")
+            st.markdown(f"### {report_type} Report")
+            st.markdown(f"*Generated by AI Analysis Engine | {datetime.now().strftime('%B %d, %Y')}*")
             st.markdown("---")
             
-            # Display the full report
+            st.markdown(output["content"])
+            
+            st.markdown("---")
+            col1, col2 = st.columns(2)
+            
+            with col1:
+                try:
+                    pdf_bytes = self._generate_claude_report_pdf(
+                        output["content"],
+                        output.get("report_title", "Analysis Report"),
+                        output.get("report_type", "Analysis")
+                    )
+                    st.download_button(
+                        label="Download PDF Report",
+                        data=pdf_bytes,
+                        file_name=f"{report_type.lower().replace(' ', '_')}_report_{datetime.now().strftime('%Y%m%d_%H%M%S')}.pdf",
+                        mime="application/pdf",
+                        key=f"claude_pdf_{message_idx}"
+                    )
+                except Exception:
+                    st.info("PDF download temporarily unavailable. Use Markdown download.")
+            
+            with col2:
+                st.download_button(
+                    label="Download Markdown Report",
+                    data=output["content"],
+                    file_name=f"{report_type.lower().replace(' ', '_')}_report_{datetime.now().strftime('%Y%m%d_%H%M%S')}.md",
+                    mime="text/markdown",
+                    key=f"claude_md_{message_idx}"
+                )
+        
+        elif output["type"] == "weibull_report":
+            st.markdown("---")
+            st.markdown("### Weibull Reliability Analysis Report")
+            st.markdown(f"*Generated by AI Analysis Engine | {datetime.now().strftime('%B %d, %Y')}*")
+            st.markdown("---")
+            
             st.markdown(output["report"])
             
-            # Display the Weibull charts
             st.markdown("---")
-            st.markdown("### 📈 Weibull Distribution Charts")
+            st.markdown("### Weibull Distribution Charts")
             chart_data = output.get("chart", {})
             if chart_data and "figure" in chart_data:
                 st.plotly_chart(chart_data["figure"], use_container_width=True)
             
-            # Download buttons for report and data
             col1, col2, col3 = st.columns(3)
             
             with col1:
-                # Download report as PDF with error handling
                 try:
                     pdf_bytes = self._generate_weibull_report_pdf(output["report"], output.get("metrics", {}))
                     st.download_button(
-                        label="📄 Download PDF Report",
+                        label="Download PDF Report",
                         data=pdf_bytes,
                         file_name=f"weibull_analysis_{datetime.now().strftime('%Y%m%d_%H%M%S')}.pdf",
                         mime="application/pdf",
                         key=f"weibull_pdf_{message_idx}"
                     )
-                except Exception as e:
-                    st.error(f"PDF generation failed: {str(e)}")
-                    st.info("You can still download the report as Markdown (see button on right)")
+                except Exception:
+                    st.info("PDF download temporarily unavailable. Use Markdown download.")
             
             with col2:
-                # Download chart data as CSV
                 if chart_data and "data" in chart_data:
                     csv_data = chart_data["data"].to_csv(index=False)
                     st.download_button(
-                        label="📊 Download CSV Data",
+                        label="Download CSV Data",
                         data=csv_data,
                         file_name=f"weibull_data_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv",
                         mime="text/csv",
@@ -1215,9 +1245,8 @@ See attached Weibull distribution charts showing:
                     )
             
             with col3:
-                # Download full report as Markdown
                 st.download_button(
-                    label="📝 Download Markdown",
+                    label="Download Markdown",
                     data=output["report"],
                     file_name=f"weibull_report_{datetime.now().strftime('%Y%m%d_%H%M%S')}.md",
                     mime="text/markdown",
@@ -1977,6 +2006,308 @@ See attached Weibull distribution charts showing:
         ]))
         
         return table
+    
+    def _extract_equipment_name(self, prompt: str) -> str:
+        """Extract equipment name from user prompt"""
+        import re
+        patterns = [
+            r'(?:for|of|on)\s+(?:the\s+)?([A-Za-z][\w\s\-]+(?:pump|motor|compressor|valve|exchanger|turbine|generator|fan|blower|conveyor|boiler|vessel|tank|reactor|separator|filter|heater|cooler|dryer|mixer|agitator|centrifuge|crusher))',
+            r'(?:for|of|on)\s+(?:the\s+)?([A-Z][\w\-]+\s*[\w\-]*\s*[A-Z0-9\-]+)',
+            r'(?:for|of|on)\s+(?:the\s+)?(.+?)(?:\s+(?:equipment|system|unit|asset|machine))',
+            r'(?:for|of|on)\s+(?:the\s+)?([A-Za-z][\w\s\-]{2,30}?)(?:\.|$|,|\s+with|\s+using|\s+and)',
+        ]
+        for pattern in patterns:
+            match = re.search(pattern, prompt, re.IGNORECASE)
+            if match:
+                name = match.group(1).strip()
+                if len(name) > 3 and name.lower() not in ['the', 'this', 'that', 'analysis', 'report']:
+                    return name
+        return "Equipment Asset"
+    
+    def _generate_claude_analysis_report(self, report_type: str, equipment_name: str, 
+                                         prompt: str, ai_context: str, methodology: str = "") -> Dict:
+        """Generate professional analysis report using Claude for any report type"""
+        if not self.report_service.enabled:
+            return self._fallback_report(report_type, equipment_name, ai_context)
+        
+        try:
+            report_content = None
+            title_suffix = methodology if methodology else report_type
+            
+            if report_type == "FMEA":
+                report_content = self.report_service.generate_fmea_report_content(
+                    equipment_name=equipment_name,
+                    equipment_type=equipment_name,
+                    failure_modes=[],
+                    operating_context=f"User request: {prompt}\nAI Context: {ai_context[:2000]}"
+                )
+            elif report_type == "RCM":
+                report_content = self.report_service.generate_rcm_report_content(
+                    equipment_name=equipment_name,
+                    rcm_items=[],
+                    operating_context=f"User request: {prompt}\nAI Context: {ai_context[:2000]}"
+                )
+            elif report_type == "RCA":
+                rca_data = {
+                    "equipment": equipment_name,
+                    "user_request": prompt,
+                    "ai_analysis": ai_context[:2000],
+                    "methodology": methodology or "5-Why"
+                }
+                report_content = self.report_service.generate_rca_report_content(
+                    rca_data=rca_data, methodology=methodology or "5-Why"
+                )
+                title_suffix = f"RCA ({methodology or '5-Why'})"
+            elif report_type == "Bad Actor":
+                report_content = self.report_service.generate_bad_actor_report_content(
+                    bad_actors=[],
+                    analysis_period=f"User request: {prompt}\nAI Context: {ai_context[:2000]}"
+                )
+            elif report_type == "PM Optimization":
+                report_content = self.report_service.generate_pm_optimization_report(
+                    equipment_data=[{"user_request": prompt, "ai_context": ai_context[:2000]}]
+                )
+            else:
+                report_content = self.report_service.enhance_chat_report_output(
+                    topic=f"{report_type} for {equipment_name}",
+                    data_context=f"User request: {prompt}\nAI Analysis: {ai_context[:2000]}",
+                    report_type=report_type.lower()
+                )
+            
+            if report_content:
+                return {
+                    "type": "claude_report",
+                    "report_title": f"{title_suffix} - {equipment_name}",
+                    "report_type": report_type,
+                    "content": report_content,
+                    "equipment_name": equipment_name
+                }
+        except Exception as e:
+            print(f"Warning: Claude {report_type} report generation failed: {e}")
+        
+        return self._fallback_report(report_type, equipment_name, ai_context)
+    
+    def _generate_claude_general_report(self, prompt: str, ai_context: str) -> Optional[Dict]:
+        """Generate a general Claude-enhanced analysis report"""
+        if not self.report_service.enabled:
+            return None
+        
+        try:
+            enhanced = self.report_service.enhance_chat_report_output(
+                topic=prompt,
+                data_context=ai_context[:3000],
+                report_type="reliability analysis"
+            )
+            if enhanced:
+                return {
+                    "type": "claude_report",
+                    "report_title": "Analysis Report",
+                    "report_type": "General Analysis",
+                    "content": enhanced,
+                    "equipment_name": "General"
+                }
+        except Exception:
+            pass
+        return None
+    
+    def _fallback_report(self, report_type: str, equipment_name: str, ai_context: str) -> Dict:
+        """Generate a fallback report when Claude is unavailable"""
+        fallback_content = f"""# {report_type} - {equipment_name}
+
+---
+
+**Note:** AI-enhanced report generation is currently unavailable. Below is the analysis from the assistant.
+
+---
+
+{ai_context}
+
+---
+
+*Report generated by APM-AI Reliabot CLI on {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}*
+"""
+        return {
+            "type": "claude_report",
+            "report_title": f"{report_type} - {equipment_name}",
+            "report_type": report_type,
+            "content": fallback_content,
+            "equipment_name": equipment_name
+        }
+    
+    def _generate_claude_report_pdf(self, report_content: str, report_title: str, report_type: str) -> bytes:
+        """Generate professional PDF from Claude report content"""
+        import re
+        from reportlab.lib.units import inch
+        from reportlab.lib.styles import ParagraphStyle
+        from reportlab.lib.enums import TA_LEFT, TA_CENTER, TA_JUSTIFY
+        from reportlab.platypus import PageBreak
+        
+        buffer = BytesIO()
+        doc = SimpleDocTemplate(
+            buffer, pagesize=letter,
+            topMargin=0.75*inch, bottomMargin=0.75*inch,
+            leftMargin=0.75*inch, rightMargin=0.75*inch
+        )
+        elements = []
+        styles = getSampleStyleSheet()
+        
+        title_style = ParagraphStyle(
+            'ReportTitle', parent=styles['Title'], fontSize=18,
+            textColor=colors.HexColor('#1a1a1a'), spaceAfter=20,
+            alignment=TA_CENTER, fontName='Helvetica-Bold'
+        )
+        h1_style = ParagraphStyle(
+            'ReportH1', parent=styles['Heading1'], fontSize=14,
+            textColor=colors.HexColor('#1a1a1a'), spaceAfter=12,
+            spaceBefore=16, fontName='Helvetica-Bold'
+        )
+        h2_style = ParagraphStyle(
+            'ReportH2', parent=styles['Heading2'], fontSize=12,
+            textColor=colors.HexColor('#333333'), spaceAfter=10,
+            spaceBefore=12, fontName='Helvetica-Bold'
+        )
+        h3_style = ParagraphStyle(
+            'ReportH3', parent=styles['Heading3'], fontSize=11,
+            textColor=colors.HexColor('#444444'), spaceAfter=8,
+            spaceBefore=10, fontName='Helvetica-Bold'
+        )
+        normal_style = ParagraphStyle(
+            'ReportNormal', parent=styles['Normal'], fontSize=10,
+            leading=14, textColor=colors.HexColor('#000000'),
+            alignment=TA_JUSTIFY, fontName='Helvetica'
+        )
+        bullet_style = ParagraphStyle(
+            'ReportBullet', parent=normal_style, leftIndent=20, spaceAfter=6
+        )
+        
+        elements.append(Spacer(1, 0.5*inch))
+        elements.append(Paragraph(f"<b>{report_title.upper()}</b>", title_style))
+        elements.append(Spacer(1, 0.2*inch))
+        
+        type_line = Paragraph(
+            f"<i>Report Type: {report_type}</i>",
+            ParagraphStyle('TypeLine', parent=normal_style, alignment=TA_CENTER, fontSize=9)
+        )
+        elements.append(type_line)
+        timestamp = Paragraph(
+            f"<i>Generated: {datetime.now().strftime('%B %d, %Y at %H:%M:%S')}</i>",
+            ParagraphStyle('Timestamp', parent=normal_style, alignment=TA_CENTER, fontSize=9)
+        )
+        elements.append(timestamp)
+        elements.append(Spacer(1, 0.3*inch))
+        
+        elements.append(Table([['']], colWidths=[6.5*inch], style=TableStyle([
+            ('LINEABOVE', (0, 0), (-1, 0), 2, colors.grey),
+        ])))
+        elements.append(Spacer(1, 0.2*inch))
+        
+        lines = report_content.split('\n')
+        i = 0
+        current_table = []
+        in_table = False
+        
+        while i < len(lines):
+            line = lines[i].strip()
+            
+            if not line or line == '---':
+                if in_table and current_table:
+                    try:
+                        elements.append(self._render_markdown_table(current_table))
+                        elements.append(Spacer(1, 12))
+                    except Exception:
+                        pass
+                    current_table = []
+                    in_table = False
+                elif not in_table:
+                    elements.append(Spacer(1, 6))
+                i += 1
+                continue
+            
+            if line.startswith('|'):
+                in_table = True
+                if not re.match(r'^\|[\s\-:]+\|', line):
+                    current_table.append(line)
+                i += 1
+                continue
+            else:
+                if in_table and current_table:
+                    try:
+                        elements.append(self._render_markdown_table(current_table))
+                        elements.append(Spacer(1, 12))
+                    except Exception:
+                        pass
+                    current_table = []
+                    in_table = False
+            
+            try:
+                if line.startswith('# '):
+                    header_text = re.sub(r'\*\*(.*?)\*\*', r'<b>\1</b>', line[2:])
+                    elements.append(Paragraph(header_text, h1_style))
+                elif line.startswith('## '):
+                    header_text = re.sub(r'\*\*(.*?)\*\*', r'<b>\1</b>', line[3:])
+                    elements.append(Paragraph(header_text, h2_style))
+                elif line.startswith('### '):
+                    header_text = re.sub(r'\*\*(.*?)\*\*', r'<b>\1</b>', line[4:])
+                    elements.append(Paragraph(header_text, h3_style))
+                elif line.startswith('- ') or line.startswith('* '):
+                    bullet_text = line[2:]
+                    bullet_text = bullet_text.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
+                    bullet_text = re.sub(r'\*\*(.*?)\*\*', r'<b>\1</b>', bullet_text)
+                    elements.append(Paragraph(f"\u2022 {bullet_text}", bullet_style))
+                elif line.startswith('**') and line.endswith('**'):
+                    clean = line[2:-2].replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
+                    elements.append(Paragraph(f"<b>{clean}</b>", normal_style))
+                    elements.append(Spacer(1, 6))
+                else:
+                    safe_line = line.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
+                    safe_line = re.sub(r'\*\*(.*?)\*\*', r'<b>\1</b>', safe_line)
+                    elements.append(Paragraph(safe_line, normal_style))
+                    elements.append(Spacer(1, 4))
+            except Exception:
+                pass
+            
+            i += 1
+        
+        if current_table:
+            try:
+                elements.append(self._render_markdown_table(current_table))
+            except Exception:
+                pass
+        
+        elements.append(Spacer(1, 0.5*inch))
+        elements.append(Table([['']], colWidths=[6.5*inch], style=TableStyle([
+            ('LINEABOVE', (0, 0), (-1, 0), 1, colors.grey),
+        ])))
+        elements.append(Spacer(1, 0.2*inch))
+        footer = Paragraph(
+            f"<i>Generated by APM-AI Reliabot CLI | {report_type} Report | {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}</i>",
+            ParagraphStyle('Footer', parent=normal_style, alignment=TA_CENTER, fontSize=8, textColor=colors.grey)
+        )
+        elements.append(footer)
+        
+        try:
+            doc.build(elements)
+        except Exception:
+            buffer = BytesIO()
+            doc = SimpleDocTemplate(buffer, pagesize=letter)
+            fallback_elements = [
+                Paragraph(f"<b>{report_title}</b>", styles['Title']),
+                Spacer(1, 20),
+                Paragraph(f"Generated: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}", styles['Normal']),
+                Spacer(1, 20),
+            ]
+            for line in report_content.split('\n'):
+                if line.strip():
+                    safe = line.strip().replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
+                    safe = safe.lstrip('#').strip()
+                    try:
+                        fallback_elements.append(Paragraph(safe, styles['Normal']))
+                    except Exception:
+                        pass
+            doc.build(fallback_elements)
+        
+        buffer.seek(0)
+        return buffer.getvalue()
     
     def _export_chat_history(self):
         """Export entire chat history"""
