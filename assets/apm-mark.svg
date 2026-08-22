@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160" role="img" aria-labelledby="title desc">
+  <title id="title">APM mark</title>
+  <desc id="desc">A geometric blue and violet mark for the APM platform</desc>
+  <defs>
+    <linearGradient id="apm-gradient" x1="18" y1="18" x2="142" y2="142" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#2563EB"/>
+      <stop offset="1" stop-color="#6D28D9"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="144" height="144" rx="36" fill="url(#apm-gradient)"/>
+  <path d="M42 116 67.5 44h25L118 116H99l-5.4-17H66.3l-5.5 17H42Zm29.6-31h16.8L80 58.7 71.6 85Z" fill="#fff"/>
+  <path d="M105 44h13v72h-13z" fill="#DCE7FF" opacity=".9"/>
+</svg>

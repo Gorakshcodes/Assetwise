@@ -13,7 +13,7 @@ class Dashboard:
     
     def render(self):
         """Render the main dashboard"""
-        st.title("🏠 APM-AI Dashboard")
+        st.title("APM-AI Dashboard")
         st.markdown("Asset Performance Management - Real-time insights and analytics")
         
         # Key metrics overview
@@ -36,7 +36,7 @@ class Dashboard:
     
     def render_analytics(self):
         """Render advanced analytics dashboard"""
-        st.title("📈 Advanced Analytics")
+        st.title("Advanced Analytics")
         
         # Analytics filters
         self._render_analytics_filters()
@@ -227,7 +227,7 @@ class Dashboard:
     
     def _render_alerts_notifications(self):
         """Render alerts and notifications section"""
-        st.subheader("🔔 Alerts & Notifications")
+        st.subheader("Alerts & Notifications")
         
         # Critical alerts
         critical_alerts = self._get_critical_alerts()
@@ -257,43 +257,28 @@ class Dashboard:
         col1, col2 = st.columns(2)
         
         with col1:
-            if st.button("🔧 New Work Order", use_container_width=True):
+            if st.button("New Work Order", use_container_width=True):
                 st.info("Work order creation would be implemented here")
         
         with col2:
-            if st.button("📊 Generate Report", use_container_width=True):
+            if st.button("Generate Report", use_container_width=True):
                 st.info("Report generation would be implemented here")
     
     def _render_recent_activities(self):
         """Render recent activities section"""
-        st.subheader("📋 Recent Activities")
+        st.subheader("Recent Activities")
         
         recent_activities = self._get_recent_activities()
         
         if recent_activities:
             for activity in recent_activities[:8]:  # Show last 8 activities
-                activity_icon = {
-                    'FMEA': '⚠️',
-                    'RCA': '🔬',
-                    'Maintenance': '🔧',
-                    'Criticality': '🔍',
-                    'PM Optimization': '⚡'
-                }.get(activity.get('type', ''), '📝')
-                
                 with st.container():
-                    col1, col2 = st.columns([1, 4])
-                    
-                    with col1:
-                        st.markdown(f"<div style='text-align: center; font-size: 20px;'>{activity_icon}</div>", 
-                                  unsafe_allow_html=True)
-                    
-                    with col2:
-                        st.markdown(f"""
+                    st.markdown(f"""
                         <div style='padding: 4px 0;'>
                             <strong>{activity.get('description', 'Activity')}</strong><br>
                             <small style='color: gray;'>{activity.get('timestamp', '')} • {activity.get('user', 'System')}</small>
                         </div>
-                        """, unsafe_allow_html=True)
+                    """, unsafe_allow_html=True)
                 
                 st.markdown("---")
         else:
@@ -301,7 +286,7 @@ class Dashboard:
     
     def _render_failure_analysis(self):
         """Render failure analysis section"""
-        st.subheader("📈 Failure Analysis")
+        st.subheader("Failure Analysis")
         
         col1, col2 = st.columns(2)
         
@@ -360,7 +345,7 @@ class Dashboard:
     
     def _render_cost_analysis(self):
         """Render cost analysis section"""
-        st.subheader("💰 Cost Analysis")
+        st.subheader("Cost Analysis")
         
         col1, col2 = st.columns(2)
         
@@ -457,7 +442,7 @@ class Dashboard:
     
     def _render_reliability_analytics(self):
         """Render reliability analytics section"""
-        st.subheader("🔧 Reliability Analytics")
+        st.subheader("Reliability Analytics")
         
         col1, col2 = st.columns(2)
         
@@ -511,7 +496,7 @@ class Dashboard:
     
     def _render_cost_optimization_analytics(self):
         """Render cost optimization analytics"""
-        st.subheader("💡 Cost Optimization Analytics")
+        st.subheader("Cost Optimization Analytics")
         
         # ROI analysis
         roi_analysis = self._get_roi_analysis()

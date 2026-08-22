@@ -19,6 +19,7 @@ from utils.database import DatabaseManager
 from utils.email_sender import get_email_sender
 from database.init_db import initialize_database
 from utils.security import initialize_session_security, check_session_timeout, update_session_activity
+from utils.ui import install_professional_text_rendering
 
 # Initialize database on startup
 @st.cache_resource
@@ -31,12 +32,13 @@ def init_app():
 def main():
     st.set_page_config(
         page_title="APM-AI - Asset Performance Management",
-        page_icon="⚙️",
+        page_icon="assets/apm-mark.svg",
         layout="wide",
         initial_sidebar_state="expanded"
     )
+    install_professional_text_rendering()
     
-    # Custom CSS for ChatGPT/Replit-style interface
+    # Custom CSS for the professional application interface
     st.markdown("""
     <style>
     /* Replit-style button styling */
@@ -202,106 +204,6 @@ def main():
         auth_manager = AuthenticationManager(email_sender=email_sender)
         auth_manager.logout_user()
         st.rerun()
-    
-    # Handle Custom Assistant interface (shown when user clicks Custom button)
-    if "show_custom_assistant" in st.session_state and st.session_state.show_custom_assistant:
-        # Show API key input interface
-        st.title("🤖 Add Your Own AI Assistant")
-        st.markdown("### Configure your custom AI Assistant")
-        
-        with st.form("custom_assistant_form"):
-            st.markdown("**Enter your AI credentials**")
-            
-            custom_api_key = st.text_input(
-                "API Key",
-                type="password",
-                help="Your AI API key (starts with 'sk-')"
-            )
-            
-            custom_assistant_id = st.text_input(
-                "Assistant ID (Optional)",
-                help="Your custom Assistant ID (starts with 'asst_'). Leave blank to use standard model."
-            )
-            
-            col1, col2 = st.columns([1, 1])
-            with col1:
-                save_button = st.form_submit_button("💾 Save and Activate", use_container_width=True)
-            with col2:
-                cancel_button = st.form_submit_button("❌ Cancel", use_container_width=True)
-            
-            if cancel_button:
-                st.session_state.show_custom_assistant = False
-                st.rerun()
-            
-            if save_button:
-                if custom_api_key and custom_api_key.startswith("sk-"):
-                    st.session_state.custom_api_key = custom_api_key
-                    st.session_state.custom_assistant_id = custom_assistant_id if custom_assistant_id else None
-                    st.success("✅ Custom AI Assistant configured successfully!")
-                    st.info("You can now chat with your custom assistant below.")
-                else:
-                    st.error("❌ Please enter a valid API key (starts with 'sk-')")
-        
-        # Show chat interface if custom API key is configured
-        if "custom_api_key" in st.session_state and st.session_state.custom_api_key:
-            st.markdown("---")
-            st.markdown("### Chat with Your Assistant")
-            
-            # Initialize custom assistant messages
-            if "custom_assistant_messages" not in st.session_state:
-                st.session_state.custom_assistant_messages = []
-            
-            # Display chat messages
-            for message in st.session_state.custom_assistant_messages:
-                with st.chat_message(message["role"]):
-                    st.markdown(message["content"])
-            
-            # Chat input
-            if prompt := st.chat_input("Ask your custom assistant..."):
-                st.session_state.custom_assistant_messages.append({"role": "user", "content": prompt})
-                with st.chat_message("user"):
-                    st.markdown(prompt)
-                
-                with st.chat_message("assistant"):
-                    with st.spinner("Processing..."):
-                        try:
-                            from openai import OpenAI
-                            custom_client = OpenAI(api_key=st.session_state.custom_api_key)
-                            
-                            # Use custom assistant or standard chat
-                            if st.session_state.get("custom_assistant_id"):
-                                # Use Assistants API
-                                st.info("Custom Assistant API integration coming soon. Using standard chat for now.")
-                                response = custom_client.chat.completions.create(
-                                    model="gpt-4",
-                                    messages=st.session_state.custom_assistant_messages
-                                )
-                                assistant_response = response.choices[0].message.content
-                            else:
-                                # Use standard chat
-                                response = custom_client.chat.completions.create(
-                                    model="gpt-4",
-                                    messages=st.session_state.custom_assistant_messages
-                                )
-                                assistant_response = response.choices[0].message.content
-                            
-                            st.markdown(assistant_response)
-                            st.session_state.custom_assistant_messages.append({
-                                "role": "assistant",
-                                "content": assistant_response
-                            })
-                        except Exception as e:
-                            error_msg = f"❌ Error: {str(e)}"
-                            st.error(error_msg)
-                            st.session_state.custom_assistant_messages.append({
-                                "role": "assistant",
-                                "content": error_msg
-                            })
-            
-            # Clear conversation button
-            if st.button("🗑️ Clear Conversation"):
-                st.session_state.custom_assistant_messages = []
-                st.rerun()
     
     # ========== MAIN CONTENT AREA ==========
     # Main content area for different pages

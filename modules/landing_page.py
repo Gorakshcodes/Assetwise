@@ -57,6 +57,11 @@ def render_landing_page():
             color: #667eea;
             box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
         }
+        .brand-mark {
+            width: 80px;
+            height: 80px;
+            display: inline-block;
+        }
         .feature-grid {
             display: grid;
             grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
@@ -101,10 +106,10 @@ def render_landing_page():
     </style>
     """, unsafe_allow_html=True)
     
-    # Logo and header
+    # Brand mark and header
     st.markdown("""
     <div class="logo-container">
-        <div class="logo">APM</div>
+        <img class="brand-mark" alt="APM" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNjAgMTYwIiByb2xlPSJpbWciIGFyaWEtbGFiZWxsZWRieT0idGl0bGUgZGVzYyI+CiAgPHRpdGxlIGlkPSJ0aXRsZSI+QVBNIG1hcms8L3RpdGxlPgogIDxkZXNjIGlkPSJkZXNjIj5BIGdlb21ldHJpYyBibHVlIGFuZCB2aW9sZXQgbWFyayBmb3IgdGhlIEFQTSBwbGF0Zm9ybTwvZGVzYz4KICA8ZGVmcz4KICAgIDxsaW5lYXJHcmFkaWVudCBpZD0iYXBtLWdyYWRpZW50IiB4MT0iMTgiIHkxPSIxOCIgeDI9IjE0MiIgeTI9IjE0MiIgZ3JhZGllbnRVbml0cz0idXNlclNwYWNlT25Vc2UiPgogICAgICA8c3RvcCBzdG9wLWNvbG9yPSIjMjU2M0VCIi8+CiAgICAgIDxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iIzZEMjhEOSIvPgogICAgPC9saW5lYXJHcmFkaWVudD4KICA8L2RlZnM+CiAgPHJlY3QgeD0iOCIgeT0iOCIgd2lkdGg9IjE0NCIgaGVpZ2h0PSIxNDQiIHJ4PSIzNiIgZmlsbD0idXJsKCNhcG0tZ3JhZGllbnQpIi8+CiAgPHBhdGggZD0iTTQyIDExNiA2Ny41IDQ0aDI1TDExOCAxMTZIOTlsLTUuNC0xN0g2Ni4zbC01LjUgMTdINDJabTI5LjYtMzFoMTYuOEw4MCA1OC43IDcxLjYgODVaIiBmaWxsPSIjZmZmIi8+CiAgPHBhdGggZD0iTTEwNSA0NGgxM3Y3MmgtMTN6IiBmaWxsPSIjRENFN0ZGIiBvcGFjaXR5PSIuOSIvPgo8L3N2Zz4=">
     </div>
     <div class="main-header">
         <h1>APM-AI Platform</h1>
@@ -205,7 +210,7 @@ def render_forgot_password_form():
         
         # Show the token if available
         if st.session_state.displayed_reset_token:
-            st.success("✅ Password reset token generated successfully!")
+            st.success("Password reset token generated successfully.")
             st.info(f"**Your Reset Token:** `{st.session_state.displayed_reset_token}`")
             st.caption("Copy the token above and paste it below")
             st.markdown("---")
@@ -254,7 +259,7 @@ def render_forgot_password_form():
                     success, message = auth_manager.reset_password_with_token(token, new_password)
                     
                     if success:
-                        st.success(f"✅ {message}")
+                        st.success(message)
                         st.info("You can now login with your new password!")
                         
                         # Clear state and go back to login
@@ -267,7 +272,7 @@ def render_forgot_password_form():
                         time.sleep(2)
                         st.rerun()
                     else:
-                        st.error(f"❌ {message}")
+                        st.error(message)
             
             if back:
                 if 'show_reset_form' in st.session_state:
